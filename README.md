@@ -5,7 +5,11 @@ Minhas configurações de Bash e Git para Arch Linux e Kali Linux.
 ## Instalar numa máquina nova
 
 ```bash
-git clone https://github.com/<usuario>/dotfiles.git ~/dotfiles
+# o repositório é privado: faça login uma vez
+sudo apt install -y gh git   # no Kali (no Arch: sudo pacman -S github-cli)
+gh auth login
+
+gh repo clone Egurt-0/dotfiles ~/dotfiles
 ~/dotfiles/install.sh
 exec bash
 ```
