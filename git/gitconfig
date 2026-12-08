@@ -1,0 +1,12 @@
+# ~/.gitconfig  (link para ~/dotfiles/git/gitconfig)
+# Nome, e-mail e credenciais NÃO ficam aqui: ficam em ~/.gitconfig.local
+
+[init]
+	defaultBranch = main
+[core]
+	editor = nano
+[pull]
+	ff = only
+
+[include]
+	path = ~/.gitconfig.local

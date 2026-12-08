@@ -39,7 +39,8 @@ ipv6-on() {
 # Carregado pelo ~/.bashrc. Comandos: killswitch-on, killswitch-off, killswitch-status
 
 killswitch-on() {
-    sudo nft -f - <<'EOF' || return 1
+    # Usuário do Tor muda por distro (arch: tor, kali: debian-tor) — definido em distro/*.sh
+    sudo nft -f - <<EOF || return 1
 table inet killswitch
 delete table inet killswitch
 table inet killswitch {
@@ -47,7 +48,7 @@ table inet killswitch {
         type filter hook output priority 0; policy accept;
 
         oifname "lo" accept                      # localhost (proxychains -> Tor 127.0.0.1:9050)
-        meta skuid "tor" accept                  # so o processo do Tor sai pra internet
+        meta skuid "${TOR_USER:-tor}" accept                  # so o processo do Tor sai pra internet
 
         # DNS fora do Tor vazaria o nome do alvo pro roteador/provedor
         meta l4proto { tcp, udp } th dport 53 log prefix "KILLSWITCH-DNS: " flags skuid drop

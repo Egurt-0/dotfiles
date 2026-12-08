@@ -1,0 +1,7 @@
+# Nunca versionar segredos ou arquivos locais
+*.local
+*.bak*
+*_key
+*.key
+*.pem
+.env
