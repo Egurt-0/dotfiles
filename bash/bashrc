@@ -12,7 +12,7 @@ PS1='[\u@\h \W]\$ '
 export LANG=en_US.UTF-8
 
 # Drael.sh
-export PATH="/home/dudu/.local/bin:$PATH"
+export PATH="$HOME/.local/bin:$PATH"
 
 [ -f ~/.drael_key ] && . ~/.drael_key
 
