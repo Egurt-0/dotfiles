@@ -1,0 +1,44 @@
+#
+# ~/.bashrc
+#
+
+# If not running interactively, don't do anything
+[[ $- != *i* ]] && return
+
+export EDITOR=nano
+alias ls='ls --color=auto'
+alias grep='grep --color=auto'
+PS1='[\u@\h \W]\$ '
+export LANG=en_US.UTF-8
+
+# Drael.sh
+export PATH="/home/dudu/.local/bin:$PATH"
+
+[ -f ~/.drael_key ] && . ~/.drael_key
+
+# Cores do terminal: verde = letra verde/fundo preto, preto = letra branca/fundo preto
+alias verde='printf "\e]10;#00ff00\a\e]11;#000000\a"'
+alias preto='printf "\e]10;#ffffff\a\e]11;#000000\a"'
+
+# velocidade: mede o tempo de resposta da internet (ping), em milissegundos
+# Uso: velocidade            (testa com 1.1.1.1)
+#      velocidade google.com (testa outro site)
+velocidade() {
+    local host="${1:-1.1.1.1}" ms nota
+    ms=$(LC_ALL=C ping -c 5 -q "$host" 2>/dev/null | awk -F/ '/^rtt/ {printf "%.0f", $5}')
+    if [[ -z "$ms" ]]; then echo "Sem resposta de $host (sem internet?)"; return 1; fi
+    if   (( ms < 30 ));  then nota="MUITO BOM"
+    elif (( ms < 60 ));  then nota="Bom"
+    elif (( ms < 100 )); then nota="Médio"
+    elif (( ms < 200 )); then nota="Ruim"
+    else                      nota="Horrível"
+    fi
+    echo "$ms ms - $nota"
+}
+preto
+
+# toggle IPv6 (ipv6-on / ipv6-off / ipv6-status)
+[ -f ~/.config/ipv6-toggle.sh ] && . ~/.config/ipv6-toggle.sh
+
+# kill switch (killswitch-on / killswitch-off / killswitch-status)
+[ -f ~/.config/killswitch.sh ] && . ~/.config/killswitch.sh
