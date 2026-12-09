@@ -8,6 +8,7 @@ bc
 bsdutils
 bzip2
 coreutils
+cowsay
 curl
 dash
 debconf

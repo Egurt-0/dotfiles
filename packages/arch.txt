@@ -1,6 +1,7 @@
 7zip
 aircrack-ng
 android-tools
+aria2
 arp-scan
 base
 base-devel
@@ -9,8 +10,10 @@ bluez-utils
 code
 cronie
 distrobox
+dnsmasq
 dolphin
 dosfstools
+edk2-ovmf
 efibootmgr
 exfatprogs
 firefox
@@ -28,6 +31,7 @@ less
 libc++
 libpulse
 libva-intel-driver
+libvirt
 libvpl
 linux
 linux-firmware
@@ -49,11 +53,14 @@ proton-vpn-cli
 proton-vpn-gtk-app
 proxychains-ng
 python-scapy
+qemu-full
 sassc
 smartmontools
 sof-firmware
 steam
 sudo
+swtpm
+tailscale
 task
 taskwarrior-tui
 thermald
@@ -62,6 +69,8 @@ tor
 torbrowser-launcher
 ufw
 vim
+virt-install
+virt-viewer
 vlc
 vpl-gpu-rt
 vulkan-intel
