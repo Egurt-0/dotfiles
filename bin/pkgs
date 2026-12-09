@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# pkgs: guarda e reinstala a lista de programas de cada distro.
+#
+#   pkgs save      grava em packages/<distro>.txt o que você instalou de propósito
+#   pkgs install   instala tudo que está na lista (o que já existe é pulado)
+#
+# Fluxo: instalou algo novo -> pkgs save -> git diff (vê o que mudou) -> commit
+set -euo pipefail
+
+DIR="$(dirname "$(readlink -f "$0")")/../packages"
+ID="$(. /etc/os-release && echo "$ID")"
+LIST="$DIR/$ID.txt"
+
+case "${1:-}" in
+save)
+    case "$ID" in
+        arch) pacman -Qqen | sort > "$LIST"            # oficiais, instalados explicitamente
+              pacman -Qqem | grep -v -- "-debug$" | sort > "$DIR/arch-aur.txt" ;;  # AUR (yay)
+        kali) apt-mark showmanual | sort > "$LIST" ;;
+        *)    echo "Distro '$ID' não suportada"; exit 1 ;;
+    esac
+    echo "Lista salva em packages/$ID.txt. Veja as mudanças com: git -C ~/dotfiles diff"
+    ;;
+install)
+    [ -f "$LIST" ] || { echo "Não existe $LIST. Rode 'pkgs save' numa máquina já configurada."; exit 1; }
+    mapfile -t pkgs < <(grep -v '^\s*#' "$LIST" | grep .)
+    case "$ID" in
+        arch) sudo pacman -S --needed "${pkgs[@]}"
+              if [ -s "$DIR/arch-aur.txt" ] && command -v yay >/dev/null; then
+                  mapfile -t aur < "$DIR/arch-aur.txt"
+                  yay -S --needed "${aur[@]}"
+              fi ;;
+        kali) sudo apt-get update && sudo apt-get install -y "${pkgs[@]}" ;;
+        *)    echo "Distro '$ID' não suportada"; exit 1 ;;
+    esac
+    ;;
+*)
+    echo "Uso: pkgs save | pkgs install"; exit 1 ;;
+esac

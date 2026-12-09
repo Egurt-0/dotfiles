@@ -7,6 +7,7 @@ Minhas configurações de Bash e Git para Arch Linux e Kali Linux.
 ```bash
 git clone https://github.com/Egurt-0/dotfiles.git ~/dotfiles
 ~/dotfiles/install.sh
+pkgs install
 exec bash
 ```
 
@@ -31,6 +32,17 @@ exec bash    # recarrega o shell
 
 Como tudo é link simbólico, o `pull` já atualiza as configurações.
 
+## Programas (pacotes)
+
+O repositório guarda **configurações**; os **programas** precisam ser instalados em cada sistema.
+A lista deles fica em `packages/<distro>.txt`:
+
+```bash
+pkgs install   # instala tudo da lista desta distro (pula o que já existe)
+pkgs save      # instalou algo novo? atualiza a lista
+git -C ~/dotfiles diff   # confere, depois commit + push
+```
+
 ## Estrutura
 
 | Caminho | Vira | Conteúdo |
@@ -42,7 +54,8 @@ Como tudo é link simbólico, o `pull` já atualiza as configurações.
 | `bash/net.sh` | — | `ipv6-*`, `killswitch-*` |
 | `bash/distro/<ID>.sh` | — | só carrega se `ID` em `/etc/os-release` bater (arch, kali) |
 | `git/gitconfig` | `~/.gitconfig` | config geral; inclui `~/.gitconfig.local` |
-| `bin/*` | `~/.local/bin/*` | scripts pessoais (opcional) |
+| `bin/*` | `~/.local/bin/*` | scripts pessoais (`pkgs`) |
+| `packages/*.txt` | — | lista de programas por distro |
 
 ## Fora do repositório (nunca versionar)
 
