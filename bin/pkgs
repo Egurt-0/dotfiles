@@ -3,6 +3,8 @@
 #
 #   pkgs save      grava em packages/<distro>.txt o que você instalou de propósito
 #   pkgs install   instala tudo que está na lista (o que já existe é pulado)
+#   pkgs hook      (uma vez por sistema) faz o pacman/apt rodar "pkgs save"
+#                  sozinho depois de cada instalação/remoção
 #
 # Fluxo: instalou algo novo -> pkgs save -> git diff (vê o que mudou) -> commit
 set -euo pipefail
@@ -34,6 +36,37 @@ install)
         *)    echo "Distro '$ID' não suportada"; exit 1 ;;
     esac
     ;;
+hook)
+    # O hook roda como root, mas executa o pkgs como VOCÊ (runuser):
+    # assim um arquivo da sua pasta pessoal nunca roda com poder de root.
+    # runuser fica em /usr/bin no Arch e em /usr/sbin no Debian/Kali
+    ru=
+    for c in /usr/bin/runuser /usr/sbin/runuser; do [ -x "$c" ] && { ru=$c; break; }; done
+    [ -n "$ru" ] || { echo "runuser não encontrado"; exit 1; }
+    cmd="$ru -u $(id -un) -- $HOME/.local/bin/pkgs save"
+    case "$ID" in
+        arch) sudo mkdir -p /etc/pacman.d/hooks
+              sudo tee /etc/pacman.d/hooks/dotfiles-pkgs.hook >/dev/null <<HOOK
+[Trigger]
+Operation = Install
+Operation = Remove
+Type = Package
+Target = *
+
+[Action]
+Description = dotfiles: atualizando lista de pacotes...
+When = PostTransaction
+Exec = $cmd
+HOOK
+              echo "Hook instalado: /etc/pacman.d/hooks/dotfiles-pkgs.hook" ;;
+        kali) sudo tee /etc/apt/apt.conf.d/99dotfiles-pkgs >/dev/null <<HOOK
+// dotfiles: atualiza packages/kali.txt depois de cada apt install/remove
+DPkg::Post-Invoke { "if [ -x $HOME/.local/bin/pkgs ]; then $cmd || true; fi"; };
+HOOK
+              echo "Hook instalado: /etc/apt/apt.conf.d/99dotfiles-pkgs" ;;
+        *)    echo "Distro '$ID' não suportada"; exit 1 ;;
+    esac
+    ;;
 *)
-    echo "Uso: pkgs save | pkgs install"; exit 1 ;;
+    echo "Uso: pkgs save | pkgs install | pkgs hook"; exit 1 ;;
 esac

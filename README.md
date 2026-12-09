@@ -39,9 +39,13 @@ A lista deles fica em `packages/<distro>.txt`:
 
 ```bash
 pkgs install   # instala tudo da lista desta distro (pula o que já existe)
-pkgs save      # instalou algo novo? atualiza a lista
-git -C ~/dotfiles diff   # confere, depois commit + push
+pkgs save      # atualiza a lista manualmente
+pkgpush        # commit + push só da pasta packages/
 ```
+
+Automático: rode `pkgs hook` uma vez em cada sistema (pede sudo). Depois disso,
+todo `pacman`/`yay`/`apt` que instalar ou remover algo já atualiza a lista sozinho,
+e o terminal avisa quando houver mudança para enviar com `pkgpush`.
 
 ## Estrutura
 

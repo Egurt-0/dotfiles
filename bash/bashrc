@@ -30,6 +30,11 @@ DISTRO="$(. /etc/os-release && echo "$ID")"
 # Só dentro de container distrobox (CONTAINER_ID é definido pelo distrobox)
 [ -n "$CONTAINER_ID" ] && [ -f "$DOTFILES_BASH/container.sh" ] && . "$DOTFILES_BASH/container.sh"
 
+# Lembrete: lista de pacotes mudou (hook do pacman/apt) e ainda não foi enviada
+if [ -n "$(git -C "$DOTFILES_BASH/.." status --porcelain -- packages 2>/dev/null)" ]; then
+    echo "dotfiles: lista de programas mudou. Envie com: pkgpush"
+fi
+
 # Segredos e coisas só desta máquina: ficam FORA do repositório
 [ -f ~/.drael_key ] && . ~/.drael_key
 [ -f ~/.bashrc.local ] && . ~/.bashrc.local
