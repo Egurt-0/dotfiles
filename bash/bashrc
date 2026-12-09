@@ -10,7 +10,9 @@ export PATH="$HOME/.local/bin:$PATH"
 
 export EDITOR=nano
 export LANG=en_US.UTF-8
-PS1='[\u@\h \W]\$ '
+# Dentro de um container distrobox, o hostname é o do Arch: mostra o nome
+# do container (ex: kali) no lugar dele. Fora de container, \h normal.
+PS1='[\u@'"${CONTAINER_ID:-\h}"' \W]\$ '
 
 # Pasta onde este arquivo realmente mora (segue o link simbólico)
 DOTFILES_BASH="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
@@ -24,6 +26,9 @@ done
 # então as variáveis do os-release não "vazam" para o seu shell.
 DISTRO="$(. /etc/os-release && echo "$ID")"
 [ -f "$DOTFILES_BASH/distro/$DISTRO.sh" ] && . "$DOTFILES_BASH/distro/$DISTRO.sh"
+
+# Só dentro de container distrobox (CONTAINER_ID é definido pelo distrobox)
+[ -n "$CONTAINER_ID" ] && [ -f "$DOTFILES_BASH/container.sh" ] && . "$DOTFILES_BASH/container.sh"
 
 # Segredos e coisas só desta máquina: ficam FORA do repositório
 [ -f ~/.drael_key ] && . ~/.drael_key

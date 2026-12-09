@@ -84,7 +84,8 @@ __ks_last_hist=
 
 __ks_prompt() {
     local rc=$? hist cmd
-    if [ -e /run/killswitch.on ]; then
+    # /run/host/run = o /run do Arch visto de dentro de um container distrobox
+    if [ -e /run/killswitch.on ] || [ -e /run/host/run/killswitch.on ]; then
         PS1='\[\e[1;31m\][KILLSWITCH]\[\e[0m\] '"$__KS_BASE_PS1"
         hist=$(history 1)
         cmd=${hist#*[0-9]  }
