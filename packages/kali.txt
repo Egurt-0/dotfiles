@@ -122,6 +122,7 @@ tree
 tzdata
 unzip
 util-linux
+vlc-bin
 wget
 xauth
 xz-utils
