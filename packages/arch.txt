@@ -7,6 +7,8 @@ base
 base-devel
 bluez
 bluez-utils
+btop
+cmatrix
 code
 cronie
 distrobox
@@ -16,7 +18,10 @@ dosfstools
 edk2-ovmf
 efibootmgr
 exfatprogs
+fastfetch
+figlet
 firefox
+genact
 github-cli
 grub
 gst-plugin-pipewire
@@ -30,6 +35,7 @@ kvantum
 less
 libc++
 libpulse
+libreoffice-fresh
 libva-intel-driver
 libvirt
 libvpl
@@ -64,6 +70,7 @@ tailscale
 task
 taskwarrior-tui
 thermald
+tmux
 todoman
 tor
 torbrowser-launcher
