@@ -13,6 +13,7 @@ code
 cronie
 distrobox
 dnsmasq
+docker
 dolphin
 dosfstools
 edk2-ovmf
