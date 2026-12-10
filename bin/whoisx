@@ -1,0 +1,514 @@
+#!/usr/bin/env python3
+"""whoisx - whois organizado, com explicacao de cada campo e analise automatica.
+
+Uso:
+    whoisx exemplo.com.br        dominio
+    whoisx 8.8.8.8               IP (v4 ou v6)
+    whoisx AS15169               ASN
+Opcoes:
+    -q   sem as explicacoes dos campos (so valores + analise)
+    -r   mostra tambem a saida crua do whois no final
+    -n   sem cores
+Saida crua pura: \\whois alvo  (a barra ignora o alias)
+"""
+import argparse
+import ipaddress
+import re
+import shutil
+import subprocess
+import sys
+import textwrap
+from datetime import date, datetime
+
+# ------------------------------------------------------------------ cores
+COLOR = sys.stdout.isatty()
+
+
+def _c(code, s):
+    return f"\033[{code}m{s}\033[0m" if COLOR else s
+
+
+def bold(s): return _c("1", s)
+def dim(s): return _c("2", s)
+def red(s): return _c("1;31", s)
+def yel(s): return _c("1;33", s)
+def grn(s): return _c("1;32", s)
+def cyan(s): return _c("1;36", s)
+
+
+# ------------------------------------------------------------------ campos
+# (id, rotulo, chaves possiveis no whois (minusculas), explicacao, modo)
+# modo: first = primeiro valor | last = ultimo (bloco mais especifico) | all = lista
+DOMAIN_FIELDS = [
+    ("domain", "Domínio", ["domain name", "domain"],
+     "O nome consultado, exatamente como está no registro.", "first"),
+    ("registrar", "Registrar", ["registrar", "sponsoring registrar", "registrar name"],
+     "Empresa onde o domínio foi comprado (GoDaddy, Namecheap...). Em .br não aparece: o registro é direto no Registro.br.", "first"),
+    ("owner", "Titular", ["registrant organization", "registrant name", "registrant", "owner"],
+     "Dono do domínio. Em .com/.net/etc. quase sempre vem oculto por privacidade (GDPR). Em .br é público.", "first"),
+    ("ownerid", "CPF/CNPJ", ["ownerid"],
+     "Documento do titular (só .br). CNPJ dá pra consultar na Receita e ver se a empresa é real.", "first"),
+    ("country", "País do titular", ["registrant country", "country"],
+     "País declarado no cadastro. Ninguém verifica: é o que o titular digitou.", "first"),
+    ("created", "Criado em", ["creation date", "created", "registered on", "registration time",
+                              "domain registration date", "registered"],
+     "Data do primeiro registro. É o campo MAIS importante em análise de ameaça: domínio de dias atrás num e-mail/link é sinal clássico de phishing.", "first"),
+    ("updated", "Atualizado em", ["updated date", "changed", "last updated", "last-update", "last modified"],
+     "Última alteração no cadastro (DNS, contato, renovação). Domínio antigo alterado agora pode ter trocado de dono ou sido sequestrado.", "first"),
+    ("expires", "Expira em", ["registry expiry date", "registrar registration expiration date", "expires",
+                              "expiry date", "expiration date", "paid-till"],
+     "Até quando está pago. Golpista paga o mínimo (1 ano); empresa séria costuma renovar por vários.", "first"),
+    ("status", "Status", ["domain status", "status"],
+     "Estado e travas do domínio no registro (códigos EPP). O significado de cada um está na análise.", "all"),
+    ("ns", "Nameservers", ["name server", "nserver", "nameserver", "nameservers"],
+     "Servidores DNS do domínio: mostram onde o DNS está hospedado. Vários domínios com os mesmos NS podem ser da mesma pessoa/campanha.", "all"),
+    ("dnssec", "DNSSEC", ["dnssec", "dsstatus"],
+     "Assinatura criptográfica do DNS. 'signed' impede que alguém falsifique as respostas DNS do domínio.", "first"),
+    ("abuse", "Contato de abuso", ["registrar abuse contact email", "abuse-mailbox", "orgabuseemail"],
+     "Para onde denunciar phishing/malware nesse domínio.", "all"),
+]
+
+IP_FIELDS = [
+    ("range", "Faixa (bloco)", ["netrange", "inetnum", "inet6num"],
+     "Bloco inteiro do qual o IP faz parte. Bloco grande = provedor; bloco pequeno = cliente que recebeu uma fatia do provedor.", "last"),
+    ("cidr", "CIDR", ["cidr", "route", "route6"],
+     "A mesma faixa em notação CIDR (/24 = 256 IPs, /16 = 65.536...).", "last"),
+    ("netname", "Nome da rede", ["netname"],
+     "Apelido técnico do bloco, escolhido por quem registrou. Costuma revelar o provedor ou o cliente.", "last"),
+    ("org", "Organização", ["orgname", "org-name", "owner", "organization", "descr", "customer"],
+     "Responsável pelo bloco: provedor de internet, nuvem, empresa... (classificado na análise).", "last"),
+    ("ownerid", "CNPJ", ["ownerid"],
+     "Documento do dono do bloco (IPs brasileiros, via Registro.br).", "first"),
+    ("country", "País", ["country"],
+     "País onde o bloco foi REGISTRADO. Não é geolocalização: o servidor pode estar fisicamente em outro lugar.", "last"),
+    ("asn", "ASN de origem", ["originas", "origin", "aut-num"],
+     "Sistema Autônomo (a rede) que anuncia esse IP na internet. Rode 'whoisx AS<número>' para ver quem é.", "all"),
+    ("abuse", "Contato de abuso", ["orgabuseemail", "abuse-mailbox", "rabuseemail"],
+     "Para onde denunciar ataque/scan/spam vindo desse IP.", "all"),
+    ("created", "Alocado em", ["regdate", "created"],
+     "Quando o bloco foi entregue a esse dono.", "last"),
+    ("updated", "Atualizado em", ["updated", "last-modified", "changed"],
+     "Última alteração no registro do bloco.", "last"),
+]
+
+ASN_FIELDS = [
+    ("asn", "ASN", ["asnumber", "aut-num"],
+     "Número do Sistema Autônomo: uma rede independente na internet (provedor, nuvem, empresa grande, universidade).", "first"),
+    ("asname", "Nome do AS", ["asname", "as-name"],
+     "Apelido técnico da rede.", "first"),
+    ("org", "Organização", ["orgname", "org-name", "owner", "descr"],
+     "Quem opera essa rede (classificado na análise).", "first"),
+    ("ownerid", "CNPJ", ["ownerid"], "Documento do dono (ASNs brasileiros).", "first"),
+    ("country", "País", ["country"], "País de registro do AS.", "first"),
+    ("abuse", "Contato de abuso", ["orgabuseemail", "abuse-mailbox"],
+     "Para onde denunciar abuso vindo dessa rede.", "all"),
+    ("created", "Registrado em", ["regdate", "created"], "Quando o AS foi criado.", "first"),
+    ("updated", "Atualizado em", ["updated", "last-modified", "changed"], "Última alteração.", "first"),
+]
+
+# ------------------------------------------------------------------ conhecimento p/ analise
+EPP_STATUS = {
+    # codigo: (nivel, explicacao)   nivel: ok | info | warn | bad
+    "ok": ("ok", "normal, sem pendências"),
+    "active": ("ok", "ativo"),
+    "published": ("ok", "publicado no DNS (.br), normal"),
+    "clienttransferprohibited": ("ok", "trava contra transferência pedida pelo registrar: normal e bom"),
+    "servertransferprohibited": ("ok", "trava contra transferência imposta pelo registro: proteção extra"),
+    "clientdeleteprohibited": ("ok", "não pode ser apagado sem destravar: proteção"),
+    "serverdeleteprohibited": ("ok", "não pode ser apagado (trava do registro): proteção"),
+    "clientupdateprohibited": ("ok", "alterações travadas: proteção contra sequestro"),
+    "serverupdateprohibited": ("ok", "alterações travadas pelo registro: proteção forte (comum em marcas grandes)"),
+    "clientrenewprohibited": ("info", "renovação travada pelo registrar"),
+    "autorenewperiod": ("info", "acabou de renovar automaticamente"),
+    "renewperiod": ("info", "acabou de ser renovado"),
+    "transferperiod": ("warn", "acabou de mudar de registrar"),
+    "addperiod": ("warn", "registrado nos ÚLTIMOS DIAS (período de carência)"),
+    "pendingtransfer": ("warn", "transferência de registrar em andamento"),
+    "pendingupdate": ("info", "alteração em processamento"),
+    "inactive": ("warn", "sem nameservers: o domínio não resolve"),
+    "clienthold": ("bad", "SUSPENSO pelo registrar: não resolve DNS (abuso, falta de pagamento ou disputa)"),
+    "serverhold": ("bad", "SUSPENSO pelo registro: não resolve DNS (comum após denúncia de abuso)"),
+    "on-hold": ("bad", "SUSPENSO (.br)"),
+    "suspended": ("bad", "SUSPENSO"),
+    "redemptionperiod": ("bad", "EXPIROU e está no período de resgate (some em ~30 dias)"),
+    "pendingdelete": ("bad", "vai ser APAGADO em breve e ficar livre para registro"),
+    "pendingrestore": ("warn", "sendo restaurado depois de expirar"),
+}
+
+PRIVACY_RE = re.compile(r"redacted|privacy|private|proxy|withheld|whoisguard|not disclosed|"
+                        r"data protected|gdpr|contact privacy|domains by proxy", re.I)
+
+ABUSIVE_TLDS = {"zip", "mov", "xyz", "top", "click", "buzz", "icu", "cfd", "sbs", "rest", "cyou",
+                "monster", "tk", "ml", "ga", "cf", "gq", "lol", "quest", "bond", "support", "beauty"}
+
+NS_HINTS = [
+    (r"cloudflare", "info", "DNS na Cloudflare: o IP real do servidor fica escondido atrás do proxy. Muito usado por sites legítimos E por phishing"),
+    (r"sedoparking|parkingcrew|bodis|above\.com|dan\.com|afternic|parklogic|uniregistrymarket|huge ?domains",
+     "warn", "nameservers de ESTACIONAMENTO: domínio parado/à venda, sem site de verdade"),
+    (r"awsdns", "info", "DNS na AWS (Route 53)"),
+    (r"azure-dns", "info", "DNS no Azure"),
+    (r"googledomains|ns-cloud|google", "info", "DNS no Google Cloud"),
+    (r"\.dns\.br$", "info", "DNS hospedado no próprio Registro.br"),
+    (r"domaincontrol", "info", "DNS padrão da GoDaddy"),
+    (r"registrar-servers", "info", "DNS padrão da Namecheap"),
+    (r"afraid\.org|duckdns|no-ip|dynu|freedns", "warn", "DNS gratuito/dinâmico: comum em infraestrutura improvisada e de malware"),
+]
+
+CLOUD_RE = re.compile(r"amazon|aws|google|microsoft|azure|digitalocean|digital ocean|ovh|hetzner|linode|"
+                      r"akamai|vultr|choopa|constant company|contabo|oracle|alibaba|tencent|hostinger|m247|"
+                      r"leaseweb|scaleway|hostgator|locaweb|kinghost|ionos|godaddy|namecheap|hosting|"
+                      r"datacenter|data center|server|cloud|vps", re.I)
+CDN_RE = re.compile(r"cloudflare|fastly|akamai|incapsula|imperva|cdn77|bunny", re.I)
+ISP_RE = re.compile(r"telecom|telefonica|vivo|claro|tim s\.?a|\boi\b|net servi|algar|brisanet|desktop|"
+                    r"sercomtel|ligga|copel|comcast|verizon|at&t|charter|spectrum|broadband|cable|dsl|"
+                    r"fibra|fiber|mobile|celular|wireless|internet ltda|provedor", re.I)
+
+
+# ------------------------------------------------------------------ parsing
+def parse(raw):
+    """Transforma o texto do whois em {chave_minuscula: [valores]}."""
+    data = {}
+    for line in raw.splitlines():
+        s = line.strip()
+        if not s:
+            continue
+        if s[0] in "%#" or s.startswith(">>>"):
+            # RIPE/APNIC poem o abuse num comentario
+            m = re.search(r"abuse contact for .* is '([^']+)'", s, re.I)
+            if m:
+                data.setdefault("abuse-mailbox", []).append(m.group(1))
+            continue
+        m = re.match(r"^([A-Za-z][\w /.\-]{0,45}?)\s*:\s*(.*)$", s)
+        if not m:
+            continue
+        key, val = m.group(1).strip().lower(), m.group(2).strip()
+        val = re.sub(r"\s+#\S*$", "", val)  # .br: "created: 19970611 #17240"
+        if val:
+            data.setdefault(key, []).append(val)
+    return data
+
+
+def pick(data, keys, mode):
+    for k in keys:
+        if k in data:
+            vals = data[k]
+            if mode == "all":
+                seen, out = set(), []
+                for v in vals:
+                    if v.lower() not in seen:
+                        seen.add(v.lower())
+                        out.append(v)
+                return out
+            return [vals[-1] if mode == "last" else vals[0]]
+    return []
+
+
+def parse_date(v):
+    if not v:
+        return None
+    m = re.search(r"(\d{4})-(\d{2})-(\d{2})", v)
+    if m:
+        return date(*map(int, m.groups()))
+    m = re.match(r"^(\d{4})(\d{2})(\d{2})\b", v)
+    if m:
+        return date(*map(int, m.groups()))
+    for fmt in ("%d-%b-%Y", "%Y.%m.%d", "%d.%m.%Y", "%d/%m/%Y"):
+        try:
+            return datetime.strptime(v.split()[0], fmt).date()
+        except ValueError:
+            pass
+    return None
+
+
+def human_delta(days):
+    a = abs(days)
+    if a < 1:
+        t = "hoje"
+        return t
+    if a < 60:
+        t = f"{a} dia{'s' if a != 1 else ''}"
+    elif a < 730:
+        t = f"{a // 30} meses"
+    else:
+        y, mo = divmod(a, 365)
+        mo //= 30
+        t = f"{y} anos" + (f" e {mo} {'mês' if mo == 1 else 'meses'}" if mo else "")
+    return f"há {t}" if days > 0 else f"daqui a {t}"
+
+
+# ------------------------------------------------------------------ saida
+WIDTH = min(shutil.get_terminal_size((100, 20)).columns, 110)
+
+
+def header(title):
+    print("\n" + cyan(f"━━ {title} " + "━" * max(0, WIDTH - len(title) - 4)))
+
+
+def show_field(label, values, expl, quiet, extra=None):
+    lab = f"  {label} ".ljust(22, "·") + " "
+    first = values[0]
+    if extra:
+        first = f"{first}  {dim('(' + extra + ')')}"
+    print(bold(lab) + first)
+    for v in values[1:]:
+        print(" " * 23 + v)
+    if not quiet:
+        for i, ln in enumerate(textwrap.wrap(expl, WIDTH - 8)):
+            print(dim(("      ↳ " if i == 0 else "        ") + ln))
+
+
+ANALYSIS = []
+
+
+def note(level, msg):
+    ANALYSIS.append((level, msg))
+
+
+def print_analysis():
+    header("Análise")
+    if not ANALYSIS:
+        print("  nada a comentar")
+        return
+    tag = {"bad": red("[!!]"), "warn": yel("[! ]"), "ok": grn("[ok]"), "info": cyan("[i ]")}
+    order = {"bad": 0, "warn": 1, "info": 2, "ok": 3}
+    for lvl, msg in sorted(ANALYSIS, key=lambda x: order[x[0]]):
+        lines = textwrap.wrap(msg, WIDTH - 8)
+        print(f"  {tag[lvl]} {lines[0]}")
+        for ln in lines[1:]:
+            print("       " + ln)
+    bad = sum(1 for l, _ in ANALYSIS if l == "bad")
+    warn = sum(1 for l, _ in ANALYSIS if l == "warn")
+    print()
+    if bad:
+        print("  " + red(f"Veredito: {bad} sinal(is) grave(s) — trate com desconfiança."))
+    elif warn:
+        print("  " + yel(f"Veredito: {warn} ponto(s) de atenção — vale investigar mais."))
+    else:
+        print("  " + grn("Veredito: nada suspeito no WHOIS (isso não garante que é seguro)."))
+
+
+def classify_org(org_text):
+    if CDN_RE.search(org_text):
+        note("info", "CDN/proxy reverso: esse IP é da borda da CDN, NÃO é o servidor real por trás do site.")
+    elif CLOUD_RE.search(org_text):
+        note("info", "Datacenter/nuvem/hospedagem: é um servidor, não um usuário doméstico. Hospeda tanto "
+                     "serviços legítimos quanto infra descartável de ataque (phishing, C2, scans).")
+    elif ISP_RE.search(org_text):
+        note("info", "Provedor de acesso (ISP): provavelmente cliente residencial, empresarial ou móvel. "
+                     "O IP pode ser dinâmico ou compartilhado (CGNAT), então não identifica uma pessoa sozinho.")
+
+
+# ------------------------------------------------------------------ analise por tipo
+def render(fields, data, quiet, today):
+    found = {}
+    for fid, label, keys, expl, mode in fields:
+        vals = pick(data, keys, mode)
+        if not vals:
+            continue
+        if fid == "ns":
+            vals = sorted({v.split()[0].lower().rstrip(".") for v in vals})
+        if fid == "status":
+            vals = list(dict.fromkeys(v.split()[0] for v in vals))
+        extra = None
+        if fid in ("created", "updated", "expires"):
+            d = parse_date(vals[0])
+            if d:
+                found[fid + "_date"] = d
+                vals = [d.isoformat()]
+                extra = human_delta((today - d).days)
+        found[fid] = vals
+        show_field(label, vals, expl, quiet, extra)
+    return found
+
+
+def analyze_domain(f, target, today):
+    created, expires, updated = f.get("created_date"), f.get("expires_date"), f.get("updated_date")
+    if created:
+        age = (today - created).days
+        if age < 30:
+            note("bad", f"Domínio criado há só {age} dia(s). Domínio novinho é o sinal nº 1 de phishing/golpe.")
+        elif age < 180:
+            note("warn", f"Domínio jovem ({age} dias). Sites legítimos novos existem, mas confira com cuidado.")
+        elif age > 5 * 365:
+            note("ok", f"Domínio antigo ({age // 365} anos): bom sinal de legitimidade (mas pode ter sido comprado ou sequestrado).")
+    else:
+        note("info", "Sem data de criação no WHOIS (alguns TLDs não divulgam).")
+
+    if expires:
+        left = (expires - today).days
+        if left < 0:
+            note("bad", "O registro já EXPIROU.")
+        elif left < 30:
+            note("warn", f"Expira em {left} dia(s): ou vão renovar, ou o domínio fica livre (risco de alguém registrar).")
+        if created and (expires - created).days <= 370 and (today - created).days < 365:
+            note("warn", "Registrado por só 1 ano: o mínimo possível, padrão de domínio descartável.")
+        elif created and (expires - today).days > 3 * 365:
+            note("ok", "Pago por vários anos à frente: quem paga adiantado costuma ter intenção de longo prazo.")
+
+    if updated and created and (today - created).days > 365 and (today - updated).days < 30:
+        note("warn", "Domínio antigo alterado há menos de 30 dias. Se for um domínio 'conhecido', confira se trocou de dono.")
+
+    for st in f.get("status", []):
+        lvl, txt = EPP_STATUS.get(st.lower(), ("info", "código de status pouco comum"))
+        if lvl != "ok":
+            note(lvl, f"Status '{st}': {txt}.")
+    if f.get("status") and all(EPP_STATUS.get(s.lower(), ("x",))[0] == "ok" for s in f["status"]):
+        note("ok", "Status normal, sem suspensão nem pendência (" + ", ".join(f["status"]) + ").")
+
+    owner = " ".join(f.get("owner", []))
+    if owner and PRIVACY_RE.search(owner):
+        note("info", "Titular oculto por privacidade: normal em .com/.net, mas impede saber quem está por trás.")
+    if f.get("ownerid"):
+        doc = re.sub(r"\D", "", f["ownerid"][0])
+        kind = "CNPJ (empresa)" if len(doc) == 14 else "CPF (pessoa física)" if len(doc) == 11 else "documento"
+        note("info", f"Titular identificado por {kind}." +
+             (" Domínio de 'empresa' registrado em CPF merece atenção." if len(doc) == 11 else ""))
+
+    ns = f.get("ns", [])
+    if not ns:
+        note("warn", "Nenhum nameserver: o domínio não resolve (não tem site nem e-mail funcionando).")
+    hits = set()
+    for n in ns:
+        for pat, lvl, txt in NS_HINTS:
+            if re.search(pat, n, re.I) and txt not in hits:
+                hits.add(txt)
+                note(lvl, txt + ".")
+
+    dnssec = " ".join(f.get("dnssec", [])).lower()
+    if dnssec:
+        if "unsigned" in dnssec or "no" == dnssec.strip():
+            note("info", "Sem DNSSEC (comum, não é sinal de problema por si só).")
+        elif "signed" in dnssec or "ok" in dnssec:
+            note("ok", "DNSSEC ativo: respostas DNS assinadas.")
+
+    tld = target.rsplit(".", 1)[-1].lower()
+    if tld in ABUSIVE_TLDS:
+        note("warn", f"TLD .{tld} é barato e aparece muito em rankings de abuso (Spamhaus etc.).")
+
+
+def analyze_ip(f):
+    org = " ".join(f.get("org", []) + f.get("netname", []))
+    classify_org(org)
+    for c in f.get("cidr", []) + f.get("range", []):
+        try:
+            nets = [ipaddress.ip_network(x.strip(), strict=False) for x in c.split(",")]
+            size = sum(n.num_addresses for n in nets)
+            note("info", f"O bloco tem {size:,} endereços".replace(",", ".") +
+                 (" (fatia pequena: geralmente um cliente específico do provedor)." if size <= 256 else "."))
+            break
+        except ValueError:
+            continue
+    if not f.get("abuse"):
+        note("warn", "Nenhum contato de abuso encontrado no WHOIS.")
+    if f.get("country"):
+        note("info", f"País de registro: {f['country'][0]} (onde o dono está registrado, não necessariamente onde o servidor fica).")
+
+
+def analyze_asn(f):
+    classify_org(" ".join(f.get("org", []) + f.get("asname", [])))
+
+
+# ------------------------------------------------------------------ main
+def detect(target):
+    try:
+        ip = ipaddress.ip_address(target)
+        return "ip", ip
+    except ValueError:
+        pass
+    if re.fullmatch(r"(?i)as\d+", target):
+        return "asn", None
+    return "domain", None
+
+
+def normalize(t):
+    t = t.strip()
+    t = re.sub(r"^[a-z]+://", "", t, flags=re.I)  # tira http://
+    t = t.split("/")[0].split("?")[0]
+    t = re.sub(r"^.*@", "", t)                    # tira user@ (ou e-mail -> dominio)
+    if t.count(":") == 1:                         # host:porta (IPv6 tem varios ':')
+        t = t.split(":")[0]
+    if t.lower().startswith("www."):
+        t = t[4:]
+    return t.strip("[]").rstrip(".")
+
+
+def main():
+    global COLOR
+    ap = argparse.ArgumentParser(prog="whoisx", description="whois organizado e explicado")
+    ap.add_argument("alvo", help="dominio, IP, ASN (AS123), URL ou e-mail")
+    ap.add_argument("-q", "--quiet", action="store_true", help="sem explicacoes dos campos")
+    ap.add_argument("-r", "--raw", action="store_true", help="mostra tambem a saida crua")
+    ap.add_argument("-n", "--no-color", action="store_true", help="sem cores")
+    a = ap.parse_args()
+    if a.no_color:
+        COLOR = False
+
+    if not shutil.which("whois"):
+        sys.exit("whoisx: o comando 'whois' não está instalado. Arch: sudo pacman -S whois | Kali: sudo apt install whois")
+
+    target = normalize(a.alvo)
+    kind, ip = detect(target)
+
+    if kind == "ip" and (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast):
+        print(yel(f"{target} é um IP privado/reservado: não tem dono público, whois não se aplica."))
+        print(dim("  (10.x, 172.16-31.x, 192.168.x = rede local; 127.x = a própria máquina; 100.64.x = CGNAT)"))
+        return
+
+    try:
+        p = subprocess.run(["whois", target], capture_output=True, timeout=45)
+    except subprocess.TimeoutExpired:
+        sys.exit("whoisx: o servidor whois não respondeu (45s). Kill switch ligado? Tente: proxychains4 whoisx " + target)
+    raw = p.stdout.decode("utf-8", errors="replace")
+    if not raw.strip():
+        err = p.stderr.decode("utf-8", errors="replace").strip()
+        if target.lower().endswith(".br") or kind != "domain":
+            err += ("\n  O servidor respondeu VAZIO: normalmente é limite de consultas (rate limit)."
+                    "\n  O Registro.br bloqueia por alguns minutos depois de poucas consultas seguidas."
+                    "\n  Espere um pouco ou use a web: https://registro.br/tecnologia/ferramentas/whois")
+        sys.exit(f"whoisx: sem resposta do whois. {err}")
+
+    today = date.today()
+    label = {"domain": "domínio", "ip": "endereço IP", "asn": "sistema autônomo"}[kind]
+    header(f"WHOIS {target}  ({label})")
+
+    if re.search(r"no match|not found|no entries found|no data found|% no such domain|"
+                 r"status:\s*free|object does not exist", raw, re.I) and kind == "domain" \
+            and not re.search(r"creation date|created", raw, re.I):
+        print(yel("  Domínio NÃO registrado (está livre) ou TLD sem servidor whois."))
+        print(dim("  Se apareceu num e-mail/link, o domínio não existe — pode ser erro de digitação ou typosquatting."))
+        if a.raw:
+            header("Saída crua")
+            print(raw)
+        return
+
+    fields = {"domain": DOMAIN_FIELDS, "ip": IP_FIELDS, "asn": ASN_FIELDS}[kind]
+    data = parse(raw)
+    found = render(fields, data, a.quiet, today)
+
+    if not found:
+        print(yel("  Formato de whois não reconhecido; mostrando saída crua:\n"))
+        print(raw)
+        return
+
+    if kind == "domain":
+        sub = target.count(".") >= 2 and not re.search(r"\.(com|net|org|gov|edu|art|blog|eco|ind|adv)\.br$|\.co\.\w\w$|\.com\.\w\w$", target)
+        if sub:
+            note("info", f"'{target}' parece um subdomínio; whois só existe para o domínio registrado (ex: exemplo.com).")
+        analyze_domain(found, target, today)
+    elif kind == "ip":
+        analyze_ip(found)
+    else:
+        analyze_asn(found)
+    print_analysis()
+
+    if a.raw:
+        header("Saída crua")
+        print(raw)
+    print(dim("\n  saída completa: whoisx -r " + target + "   |   whois puro: \\whois " + target))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        sys.exit(130)
