@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# hacker — tela "hacker" pra foto de setup (tmux + cmatrix + btop + genact...)
+# uso: hacker [vertical|note|real]   (abre no terminal atual)
+#      real = so ferramentas de verdade (btop, tshark, journalctl), sem cara de filme
+#      hacker open [vertical|note]   (abre Konsole em tela cheia)
+
+set -e
+layout="${1:-note}"
+SOCK="hacker"                     # servidor tmux separado: nao mexe no teu tmux
+CONF="$HOME/.config/hacker/tmux.conf"
+
+if [ "$layout" = "open" ]; then
+    exec konsole --profile Hacker --fullscreen -e "$0" "${2:-note}"
+fi
+
+mkdir -p "$(dirname "$CONF")"
+cat > "$CONF" <<'EOF'
+set -g status-style "bg=black,fg=green"
+set -g status-left "#[bold] [root@kali] "
+set -g status-left-length 30
+set -g status-right "#[fg=green] %H:%M:%S  #(cut -d' ' -f1-3 /proc/loadavg) "
+set -g status-interval 1
+set -g pane-border-style "fg=colour22"
+set -g pane-active-border-style "fg=green"
+set -g pane-border-status top
+set -g pane-border-format "#[fg=green] ▌#{pane_title}▐ "
+set -g mouse on
+set -g allow-set-title off
+set -g allow-rename off
+EOF
+
+S="h$$"
+sleep 0.4   # deixa o Konsole entrar em tela cheia antes de medir
+W=$(tput cols); H=$(tput lines)
+t() { tmux -L "$SOCK" -f "$CONF" "$@"; }
+title() { t select-pane -t "$1" -T "$2"; }
+
+MATRIX="cmatrix -b -u 4 -C green"
+TOP="btop"
+FAKE="genact"
+INFO="clear; fastfetch; echo; figlet -f slant 'ACCESS GRANTED' 2>/dev/null; sleep infinity"
+SCAN="while :; do nmap -sn -T4 127.0.0.1/30 2>/dev/null | sed 's/^/[*] /'; sleep 2; done"
+
+# sp ALVO DIRECAO TAMANHO TITULO CMD -> divide o painel e devolve o id do novo
+sp() { local id; id=$(t split-window "-$2" -t "$1" -l "$3" -P -F '#{pane_id}' "$5"); title "$id" "$4"; echo "$id"; }
+
+case "$layout" in
+  vertical)   # monitor em pe: tudo empilhado
+    a=$(t new-session -d -s "$S" -x "$W" -y "$((H-1))" -P -F '#{pane_id}' "$INFO"); title "$a" "sysinfo"
+    b=$(sp "$a" v 80% uplink "$MATRIX")
+    c=$(sp "$b" v 70% "proc monitor" "$TOP")
+    sp "$c" v 35% "payload build" "$FAKE" >/dev/null
+    ;;
+  note)       # notebook deitado: btop grande + colunas
+    a=$(t new-session -d -s "$S" -x "$W" -y "$((H-1))" -P -F '#{pane_id}' "$TOP"); title "$a" "proc monitor"
+    b=$(sp "$a" h 45% "payload build" "$FAKE")
+    sp "$b" v 50% uplink "$MATRIX" >/dev/null
+    sp "$a" v 35% recon "$SCAN" >/dev/null
+    ;;
+  real)       # notebook, visual "trabalho de verdade"
+    IF=$(ip route | awk '/default/{print $5; exit}')
+    # -n: sem resolver nomes; "not dns": nao mostra sites visitados na foto
+    if [ -x /usr/bin/dumpcap ]; then
+        CAP="tshark -i ${IF:-any} -n -l -f 'ip and not port 53' 2>/dev/null"; CAPT="tshark -i ${IF:-any}"
+    else  # sem permissao de captura: mostra as conexoes ativas
+        CAP='while :; do clear; ss -4tunH state established | awk "{printf \"%-4s %-28s -> %s\n\", \$1, \$4, \$5}"; sleep 1; done'
+        CAPT="ss -tun state established"
+    fi
+    LOG="journalctl -f -n 40 -o short --no-hostname"
+    BUILD="genact -m cargo -m cc -m kernel_compile -m docker_build"
+    a=$(t new-session -d -s "$S" -x "$W" -y "$((H-1))" -P -F '#{pane_id}' "$TOP"); title "$a" "btop"
+    b=$(sp "$a" h 48% "$CAPT" "$CAP")
+    c=$(sp "$b" v 55% "journalctl -f" "$LOG")
+    sp "$c" v 45% "make -j8" "$BUILD" >/dev/null
+    t set -g status-left " #(whoami)@#H "
+    ;;
+  *) echo "uso: hacker [vertical|note|real] | hacker open [vertical|note|real]"; exit 1 ;;
+esac
+
+t attach -t "$S"
+t kill-session -t "$S" 2>/dev/null || true
