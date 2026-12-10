@@ -84,6 +84,7 @@ vulkan-intel
 vulkan-nouveau
 vulkan-radeon
 wget
+whois
 wireplumber
 wireshark-cli
 wireshark-qt
