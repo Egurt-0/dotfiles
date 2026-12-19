@@ -11,6 +11,7 @@ btop
 cmatrix
 code
 cronie
+deskflow
 distrobox
 dnsmasq
 docker
@@ -27,6 +28,7 @@ github-cli
 grub
 gst-plugin-pipewire
 htop
+hydra
 intel-media-driver
 intel-ucode
 iw
@@ -93,4 +95,5 @@ xdg-utils
 xf86-video-amdgpu
 xf86-video-ati
 xf86-video-nouveau
+zip
 zram-generator
