@@ -1,2 +1,6 @@
 yay
 zapzap
+whitesur-kde-theme
+whitesur-icon-theme
+whitesur-cursor-theme-git
+whitesur-gtk-theme
