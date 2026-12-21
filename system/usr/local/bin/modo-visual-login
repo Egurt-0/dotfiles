@@ -1,0 +1,10 @@
+#!/bin/bash
+# Troca o tema da tela de login (Plasma Login Manager). Só aceita: mac | arch
+set -eu
+case "${1:-}" in mac|arch) ;; *) echo "uso: modo-visual-login mac|arch"; exit 1 ;; esac
+SRC=/usr/local/share/modo-visual/login/$1
+DST=/var/lib/plasmalogin/.config
+for f in kdeglobals plasmarc kcminputrc; do
+  if [ -f "$SRC/$f" ]; then install -o plasmalogin -g plasmalogin -m 600 "$SRC/$f" "$DST/$f"
+  else rm -f "$DST/$f"; fi
+done

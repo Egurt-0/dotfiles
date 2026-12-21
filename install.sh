@@ -36,6 +36,38 @@ if [ -d "$DOTFILES/bin" ]; then
     done
 fi
 
+# Serviços de usuário (systemd --user)
+if [ -d "$DOTFILES/systemd/user" ]; then
+    for f in "$DOTFILES"/systemd/user/*; do
+        [ -f "$f" ] && link "systemd/user/$(basename "$f")" \
+            ~/.config/systemd/user/"$(basename "$f")"
+    done
+    systemctl --user daemon-reload 2>/dev/null || true
+    systemctl --user enable wifi-vpn-policy.service 2>/dev/null \
+        && echo "  serviço wifi-vpn-policy habilitado" || true
+fi
+
+# Tabela de redes do wifi-vpn-policy: PRIVADA (tem os SSIDs), fica fora do git.
+# Cria um template vazio se ainda não existir nesta máquina.
+NETCONF=~/.config/wifi-vpn-policy/networks.conf
+if [ ! -f "$NETCONF" ]; then
+    mkdir -p "$(dirname "$NETCONF")"
+    printf '# Uma regra por linha:  regra | SSID   (regra = ignore | vpn | ask)\n# A linha "default" vale para redes fora da lista.\ndefault = ask\n' > "$NETCONF"
+    chmod 600 "$NETCONF"
+    echo "  criado  $NETCONF (template vazio)"
+fi
+
+# Arquivos de SISTEMA (root). Não rodam por padrão; use: ./install.sh --system
+if [ "${1:-}" = "--system" ] && [ -d "$DOTFILES/system" ]; then
+    echo "Instalando arquivos de sistema (vai pedir sudo)..."
+    while IFS= read -r f; do
+        dest="${f#"$DOTFILES/system"}"
+        case "$dest" in */bin/*) mode=755 ;; *) mode=644 ;; esac
+        sudo install -Dm"$mode" "$f" "$dest" && echo "  system  $dest"
+    done < <(find "$DOTFILES/system" -type f)
+    echo "  (se mexeu em rede: sudo systemctl restart NetworkManager)"
+fi
+
 # Avisos
 [ -f ~/.gitconfig.local ] || echo "AVISO: crie ~/.gitconfig.local com seu [user] name/email (veja o README)"
 case "$(basename "${SHELL:-}")" in
