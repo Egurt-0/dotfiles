@@ -1,0 +1,5 @@
+#!/bin/sh
+"/home/dudu/.drael/node/bin/node" "/home/dudu/.drael/drael.js" "$@"
+code=$?
+[ $code -ne 0 ] && [ -t 1 ] && printf '\033[?1006l\033[?1004l\033[?1003l\033[?1002l\033[?1000l\033[?25h'
+exit $code

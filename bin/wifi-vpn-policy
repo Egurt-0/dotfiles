@@ -1,0 +1,199 @@
+#!/usr/bin/env bash
+# wifi-vpn-policy: VERSÃO 2
+#
+# Quando o NetworkManager conecta num Wi-Fi, procura o nome da rede (SSID) em
+# ~/.config/wifi-vpn-policy/networks.conf e aplica a regra:
+#   ignore -> não faz nada
+#   vpn    -> liga a Proton VPN sozinho
+#   ask    -> mostra um aviso com botões e grava a resposta na tabela
+#
+# Roda como seu usuário (sem root). Nunca desliga o Wi-Fi nem bloqueia a
+# internet: se a VPN falhar, só avisa.
+# Ver o que aconteceu: journalctl --user -u wifi-vpn-policy
+
+CONFIG="$HOME/.config/wifi-vpn-policy/networks.conf"
+# Memória para não perguntar duas vezes pela mesma conexão.
+# $XDG_RUNTIME_DIR fica na RAM e é apagado ao sair da sessão / reiniciar.
+STATE_DIR="${XDG_RUNTIME_DIR:?}/wifi-vpn-policy"
+# Se a mesma rede cair e voltar dentro desse tempo (segundos), fica quieto.
+RECONNECT_GRACE=120
+
+mkdir -p "$STATE_DIR"
+
+notify() {   # notify "título" "texto" [urgência]
+    notify-send --app-name="Wi-Fi VPN Policy" --icon=network-vpn \
+        --urgency="${3:-normal}" "$1" "$2"
+}
+
+# ---------- Tabela ----------
+
+# Mostra a regra do SSID $1 (ou a regra "default").
+lookup_policy() {
+    local wanted="$1" default="ask" line
+    if [[ ! -f "$CONFIG" ]]; then
+        echo "AVISO: $CONFIG não existe, usando 'ask'" >&2
+        echo "$default"; return
+    fi
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        if [[ "$line" =~ ^[[:space:]]*(#|$) ]]; then
+            continue                                   # comentário ou linha vazia
+        elif [[ "$line" =~ ^[[:space:]]*default[[:space:]]*=[[:space:]]*(ignore|vpn|ask)[[:space:]]*$ ]]; then
+            default="${BASH_REMATCH[1]}"
+        elif [[ "$line" =~ ^[[:space:]]*(ignore|vpn|ask)[[:space:]]*\|[[:space:]]*(.*[^[:space:]])[[:space:]]*$ ]]; then
+            if [[ "${BASH_REMATCH[2]}" == "$wanted" ]]; then
+                echo "${BASH_REMATCH[1]}"; return
+            fi
+        else
+            echo "AVISO: linha da tabela não entendida, ignorada: $line" >&2
+        fi
+    done < "$CONFIG"
+    echo "$default"
+}
+
+# Grava "regra | SSID" na tabela: troca a linha se a rede já existe,
+# senão adiciona no final. Escreve num arquivo temporário e troca no fim,
+# para nunca deixar a tabela pela metade.
+remember_policy() {
+    local ssid="$1" policy="$2" tmp
+    tmp=$(mktemp "$CONFIG.XXXXXX") || return
+    SSID="$ssid" POLICY="$policy" awk '
+        match($0, /^[[:space:]]*(ignore|vpn|ask)[[:space:]]*\|/) {
+            name = substr($0, RLENGTH + 1)
+            gsub(/^[[:space:]]+|[[:space:]]+$/, "", name)
+            if (name == ENVIRON["SSID"]) {
+                printf "%-6s | %s\n", ENVIRON["POLICY"], ENVIRON["SSID"]; found = 1; next
+            }
+        }
+        { print }
+        END { if (!found) printf "%-6s | %s\n", ENVIRON["POLICY"], ENVIRON["SSID"] }
+    ' "$CONFIG" > "$tmp" && mv "$tmp" "$CONFIG"
+    echo "Tabela atualizada: $policy | $ssid"
+}
+
+# ---------- VPN (Proton CLI) ----------
+
+# A Proton CLI responde "sucesso" até quando dá erro, então lemos o texto.
+vpn_is_connected() {
+    LC_ALL=C protonvpn status 2>&1 | grep -q '^Status: Connected'
+}
+
+connect_vpn() {
+    local ssid="$1" out reason i
+    if vpn_is_connected; then
+        echo "VPN já estava ligada"; return
+    fi
+    echo "Ligando a VPN (rede '$ssid')..."
+    out=$(LC_ALL=C timeout 90 protonvpn connect 2>&1)
+    # Confere de verdade: pergunta o status algumas vezes.
+    for i in 1 2 3 4 5; do
+        if vpn_is_connected; then
+            echo "VPN ligada"
+            notify "VPN ligada ✅" "Proton VPN conectada na rede: $ssid"
+            return
+        fi
+        sleep 2
+    done
+    if grep -q "desktop app is currently running" <<<"$out"; then
+        reason="O app de janela da Proton está aberto. Feche ele (ícone perto do relógio → Sair) e ligue a VPN de novo."
+    else
+        reason=$(tail -n 3 <<<"$out")
+    fi
+    echo "FALHA ao ligar a VPN. Saída da Proton: $out" >&2
+    notify "VPN NÃO conectou ⚠️" \
+        "Rede: $ssid. Seu Wi-Fi continua funcionando, mas SEM VPN.
+Motivo: $reason" critical
+}
+
+# ---------- Pergunta (regra "ask") ----------
+
+ask_user() {
+    local dev="$1" uuid="$2" ssid="$3" answer
+    # Fica esperando você clicar (o aviso não some sozinho).
+    answer=$(notify-send --app-name="Wi-Fi VPN Policy" --icon=network-vpn \
+        --expire-time=0 \
+        --action=always="Sempre usar VPN aqui" \
+        --action=never="Nunca nesta rede" \
+        --action=once="Ligar só agora" \
+        --action=notnow="Agora não" \
+        "Wi-Fi: $ssid" "Ligar a Proton VPN nesta rede?")
+
+    # Você ainda está na mesma rede? (pode ter trocado enquanto o aviso estava aberto)
+    if [[ "$(nmcli --escape no -g GENERAL.CON-UUID device show "$dev" 2>/dev/null)" != "$uuid" ]]; then
+        echo "Não está mais em '$ssid'; resposta ignorada"; return
+    fi
+
+    case "$answer" in
+        always) remember_policy "$ssid" vpn;    connect_vpn "$ssid" ;;
+        never)  remember_policy "$ssid" ignore ;;
+        once)   connect_vpn "$ssid" ;;
+        *)      echo "Resposta para '$ssid': agora não (ou aviso fechado)" ;;
+    esac
+}
+
+# ---------- Eventos do Wi-Fi ----------
+
+is_wifi() {
+    [[ "$(nmcli --escape no -g GENERAL.TYPE device show "$1" 2>/dev/null)" == "wifi" ]]
+}
+
+handle_connected() {
+    local dev="$1" uuid ssid policy now lost
+    # Pergunta os fatos ao NetworkManager: qual perfil está ativo e o SSID dele.
+    uuid=$(nmcli --escape no -g GENERAL.CON-UUID device show "$dev" 2>/dev/null)
+    [[ -n "$uuid" ]] || return
+    ssid=$(nmcli --escape no -g 802-11-wireless.ssid connection show "$uuid" 2>/dev/null)
+    [[ -n "$ssid" ]] || return
+
+    # Mesma conexão de antes? Fica quieto se ela nem caiu de verdade,
+    # ou se voltou dentro do tempo de tolerância.
+    if [[ "$(cat "$STATE_DIR/$dev.handled" 2>/dev/null)" == "$uuid" ]]; then
+        lost=$(cat "$STATE_DIR/$dev.lost" 2>/dev/null)
+        now=$(date +%s)
+        if [[ -z "$lost" ]] || (( now - lost < RECONNECT_GRACE )); then
+            echo "Reconectou em '$ssid' ($dev): já tratado, fico quieto"
+            rm -f "$STATE_DIR/$dev.lost"
+            return
+        fi
+    fi
+    echo "$uuid" > "$STATE_DIR/$dev.handled"
+    rm -f "$STATE_DIR/$dev.lost"
+
+    policy=$(lookup_policy "$ssid")
+    echo "Wi-Fi conectado: '$ssid' ($dev) -> regra '$policy'"
+    case "$policy" in
+        ignore) ;;                                   # não faz nada
+        vpn)    connect_vpn "$ssid" & ;;             # em segundo plano,
+        ask)    vpn_is_connected && { echo "VPN já ligada, não pergunto"; return; }
+                ask_user "$dev" "$uuid" "$ssid" & ;; # para não travar o resto
+    esac
+}
+
+handle_lost() {
+    local dev="$1"
+    [[ -f "$STATE_DIR/$dev.handled" && ! -f "$STATE_DIR/$dev.lost" ]] || return
+    date +%s > "$STATE_DIR/$dev.lost"
+    echo "$dev perdeu a conexão"
+}
+
+# ---------- Início ----------
+
+echo "Iniciado (versão 2). Tabela: $CONFIG"
+
+# Se o Wi-Fi já estiver conectado quando o programa começa, trata agora.
+while IFS=: read -r dev type state; do
+    [[ "$type" == wifi && "$state" == connected ]] && handle_connected "$dev"
+done < <(nmcli -g DEVICE,TYPE,STATE device status)
+
+# Fica ouvindo os eventos do NetworkManager. Cada linha é só um "algo mudou";
+# os fatos de verdade vêm das perguntas ao nmcli em handle_connected.
+LC_ALL=C nmcli monitor | while IFS= read -r line; do
+    if [[ "$line" =~ ^([^:/[:space:]]+):\ connected$ ]]; then
+        dev="${BASH_REMATCH[1]}"
+        is_wifi "$dev" && handle_connected "$dev"
+    elif [[ "$line" =~ ^([^:/[:space:]]+):\ (disconnected|unavailable|unmanaged)$ ]]; then
+        handle_lost "${BASH_REMATCH[1]}"
+    fi
+done
+
+echo "nmcli monitor parou (o NetworkManager está rodando?). Saindo para o systemd me reiniciar." >&2
+exit 1

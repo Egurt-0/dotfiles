@@ -1,0 +1,6 @@
+#!/bin/bash
+# Salva a chave do drael em ~/.drael_key (somente leitura do usuario)
+read -rsp "Cole a chave (nao aparece na tela) e aperte Enter: " k; echo
+case "$k" in dk-?*) ;; *) echo "A chave deve comecar com dk-. Nada foi salvo."; exit 1;; esac
+umask 077
+printf 'export DRAEL_KEY=%q\n' "$k" > "$HOME/.drael_key" && chmod 600 "$HOME/.drael_key" && echo "Salva. Abra um terminal novo e rode: drael"

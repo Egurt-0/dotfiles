@@ -1,0 +1,139 @@
+#!/bin/bash
+# Alterna o visual do KDE entre "mac" (WhiteSur) e "arch" (Breeze Dark original).
+# Papel de parede fixo: caminho em ~/.config/modo-visual/wallpaper (apague o arquivo para cada modo ter o seu)
+# Uso: modo-mac | modo-arch | modo-visual status
+#      --force: reaplica o tema mesmo se já estiver no modo (ex.: modo-mac --force)
+# Cada modo guarda seu próprio layout de painéis e papel de parede.
+
+set -u
+DIR=~/.config/modo-visual
+ORIG=~/.config/backup-estaca-zero/config
+mkdir -p "$DIR/mac" "$DIR/arch"
+[ -f "$DIR/atual" ] || echo mac > "$DIR/atual"
+ATUAL=$(cat "$DIR/atual")
+
+FORCE=0
+ARGS=()
+for a in "$@"; do
+  if [ "$a" = --force ] || [ "$a" = -f ]; then FORCE=1; else ARGS+=("$a"); fi
+done
+
+case "$(basename "$0")" in
+  modo-mac)  ALVO=mac ;;
+  modo-arch) ALVO=arch ;;
+  *)         ALVO=${ARGS[0]:-status} ;;
+esac
+
+if [ "$ALVO" = status ]; then echo "Modo atual: $ATUAL"; exit 0; fi
+if [ "$ALVO" != mac ] && [ "$ALVO" != arch ]; then echo "Uso: modo-mac | modo-arch | modo-visual status"; exit 1; fi
+if [ "$ALVO" = "$ATUAL" ] && [ "$FORCE" = 0 ]; then echo "Já está no modo $ALVO. (use --force para reaplicar)"; exit 0; fi
+
+PAINEIS="plasma-org.kde.plasma.desktop-appletsrc plasmashellrc"
+kw() { kwriteconfig6 --file "$1" --group "$2" --key "$3" "$4"; }
+kdel() { kwriteconfig6 --file "$1" --group "$2" --key "$3" --delete; }
+
+if [ "$ALVO" = "$ATUAL" ]; then echo "Reaplicando o modo $ALVO (--force) ..."; else echo "Trocando: $ATUAL -> $ALVO ..."; fi
+
+# 1. Para o plasmashell (grava a config) e guarda os painéis/papel de parede do modo atual
+systemctl --user stop plasma-plasmashell
+for f in $PAINEIS; do cp -a ~/.config/$f "$DIR/$ATUAL/$f"; done
+# protege a tela de bloqueio (papel de parede do Kali etc.)
+cp -a ~/.config/kscreenlockerrc "$DIR/kscreenlockerrc.tmp" 2>/dev/null
+
+# 2. Tema
+if [ "$ALVO" = mac ]; then
+  lookandfeeltool -a com.github.vinceliuice.WhiteSur-dark >/dev/null 2>&1
+  plasma-apply-colorscheme WhiteSurDark >/dev/null 2>&1
+  plasma-apply-desktoptheme WhiteSur-dark >/dev/null 2>&1
+  plasma-apply-cursortheme WhiteSur-cursors >/dev/null 2>&1
+  /usr/lib/plasma-changeicons WhiteSur-dark >/dev/null 2>&1
+  kw kdeglobals KDE widgetStyle kvantum
+  kw kwinrc org.kde.kdecoration2 library org.kde.kwin.aurorae
+  kw kwinrc org.kde.kdecoration2 theme __aurorae__svg__WhiteSur-dark
+  kw kwinrc org.kde.kdecoration2 ButtonsOnLeft XIA
+  kw kwinrc org.kde.kdecoration2 ButtonsOnRight ""
+  GTK=WhiteSur-Dark; ICONS=WhiteSur-dark; CURSOR=WhiteSur-cursors
+  # GTK4/libadwaita
+  ( cd ~/.config/gtk-4.0 && ln -sf ~/.config/gtk-4.0/gtk-Dark.css gtk.css && ln -sf ~/.config/gtk-4.0/gtk-Dark.css gtk-dark.css )
+  # Flatpak
+  [ -f "$DIR/flatpak-global" ] && cp "$DIR/flatpak-global" ~/.local/share/flatpak/overrides/global
+else
+  lookandfeeltool -a org.kde.breezedark.desktop >/dev/null 2>&1
+  plasma-apply-colorscheme BreezeDark >/dev/null 2>&1
+  plasma-apply-desktoptheme default >/dev/null 2>&1
+  plasma-apply-cursortheme breeze_cursors >/dev/null 2>&1
+  /usr/lib/plasma-changeicons breeze-dark >/dev/null 2>&1
+  kdel kdeglobals KDE widgetStyle
+  kw kwinrc org.kde.kdecoration2 library org.kde.breeze
+  kw kwinrc org.kde.kdecoration2 theme Breeze
+  kdel kwinrc org.kde.kdecoration2 ButtonsOnLeft
+  kdel kwinrc org.kde.kdecoration2 ButtonsOnRight
+  GTK=Breeze; ICONS=breeze-dark; CURSOR=breeze_cursors
+  # GTK4/libadwaita: volta o gtk.css original
+  rm -f ~/.config/gtk-4.0/gtk.css ~/.config/gtk-4.0/gtk-dark.css
+  cp -a "$ORIG/gtk-4.0/gtk.css" ~/.config/gtk-4.0/gtk.css
+  # Flatpak: guarda e remove o override
+  if [ -f ~/.local/share/flatpak/overrides/global ]; then
+    cp ~/.local/share/flatpak/overrides/global "$DIR/flatpak-global"
+    rm -f ~/.local/share/flatpak/overrides/global
+  fi
+fi
+
+# 3. GTK (apps GTK e gsettings)
+qdbus6 org.kde.GtkConfig /GtkConfig org.kde.GtkConfig.setGtkTheme "$GTK" >/dev/null 2>&1
+for f in ~/.config/gtk-3.0/settings.ini ~/.config/gtk-4.0/settings.ini; do
+  sed -i "s/^gtk-theme-name=.*/gtk-theme-name=$GTK/; s/^gtk-icon-theme-name=.*/gtk-icon-theme-name=$ICONS/; s/^gtk-cursor-theme-name=.*/gtk-cursor-theme-name=$CURSOR/" "$f"
+done
+[ -f ~/.gtkrc-2.0 ] && sed -i "s/^gtk-theme-name=.*/gtk-theme-name=\"$GTK\"/; s/^gtk-icon-theme-name=.*/gtk-icon-theme-name=\"$ICONS\"/; s/^gtk-cursor-theme-name=.*/gtk-cursor-theme-name=\"$CURSOR\"/" ~/.gtkrc-2.0
+gsettings set org.gnome.desktop.interface gtk-theme "$GTK" 2>/dev/null
+gsettings set org.gnome.desktop.interface icon-theme "$ICONS" 2>/dev/null
+gsettings set org.gnome.desktop.interface cursor-theme "$CURSOR" 2>/dev/null
+
+# 4. Carrega os painéis/papel de parede do modo alvo (sobrescreve o que o tema tenha mexido)
+for f in $PAINEIS; do
+  if [ -f "$DIR/$ALVO/$f" ]; then cp -a "$DIR/$ALVO/$f" ~/.config/$f
+  elif [ "$ALVO" = arch ]; then cp -a "$ORIG/$f" ~/.config/$f; fi
+done
+
+[ -f "$DIR/kscreenlockerrc.tmp" ] && mv "$DIR/kscreenlockerrc.tmp" ~/.config/kscreenlockerrc
+
+# 5. Tela de login (sem senha, via regra do polkit)
+if [ -x /usr/local/bin/modo-visual-login ]; then
+  pkexec --disable-internal-agent /usr/local/bin/modo-visual-login "$ALVO" >/dev/null 2>&1 \
+    || echo " (aviso: não consegui trocar a tela de login)"
+fi
+
+# 6. Recarrega tudo
+echo "$ALVO" > "$DIR/atual"
+qdbus6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1
+systemctl --user reset-failed plasma-plasmashell 2>/dev/null
+systemctl --user start plasma-plasmashell
+
+# 7. Papel de parede fixo (o mesmo nos dois modos)
+WALL=$(cat "$DIR/wallpaper" 2>/dev/null)
+if [ -n "$WALL" ] && [ -f "$WALL" ]; then
+  for i in $(seq 20); do qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript 'print(1)' >/dev/null 2>&1 && break; sleep 0.5; done
+  plasma-apply-wallpaperimage "$WALL" >/dev/null 2>&1
+fi
+
+# 8. Modo mac: garante a barra superior (menu  + lançador + bandeja + relógio).
+#    Sem ela não há kickoff, e a tecla Meta (Windows) não abre nada.
+if [ "$ALVO" = mac ]; then
+  for i in $(seq 20); do qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript 'print(1)' >/dev/null 2>&1 && break; sleep 0.5; done
+  qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript '
+    if (!panels().some(p => p.location == "top")) {
+      var p = new Panel;
+      p.location = "top";
+      p.height = 2 * Math.floor(gridUnit * 1.6 / 2);
+      var k = p.addWidget("org.kde.plasma.kickoff");
+      k.currentConfigGroup = ["Shortcuts"];
+      k.writeConfig("global", "Alt+F1");
+      p.addWidget("org.kde.plasma.appmenu");
+      p.addWidget("org.kde.plasma.panelspacer");
+      p.addWidget("org.kde.plasma.systemtray");
+      p.addWidget("org.kde.plasma.digitalclock");
+    }' >/dev/null 2>&1
+fi
+
+if [ "$ALVO" = mac ]; then echo " POU! Você está num Mac."; else echo " PEI! De volta ao Arch."; fi
+echo "(Apps já abertos mudam totalmente ao serem reabertos.)"
