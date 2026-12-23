@@ -41,3 +41,5 @@ fi
 
 # Só muda as cores se a saída for um terminal de verdade
 [ -t 1 ] && preto
+
+alias kalitools='LC_ALL=C apt-cache depends --installed kali-linux-headless | awk "/Depends|Recommends/{print \$2}" | grep -v "^kali-\|^<" | sort -u | column'
