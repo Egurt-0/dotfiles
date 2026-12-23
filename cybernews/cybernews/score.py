@@ -24,7 +24,7 @@ KEV_URL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulner
 EPSS_URL = "https://api.first.org/data/v1/epss?cve="
 KEV_MAX_AGE = 12 * 3600       # baixa o KEV de novo a cada 12h
 EPSS_MAX_AGE = 24 * 3600      # EPSS é atualizado 1x por dia
-WINDOW_HOURS = 72             # só (re)pontua e agrupa notícias dos últimos 3 dias
+WINDOW_HOURS = 48             # notícia mais velha que isso não pontua, não notifica e é apagada
 
 STOPWORDS = {
     "with", "that", "after", "from", "into", "over", "this", "their", "about", "amid",

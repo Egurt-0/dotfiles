@@ -1,7 +1,8 @@
 """Banco SQLite: guarda as notícias e impede duplicatas."""
 
 import sqlite3
-from datetime import datetime, timezone
+import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 SCHEMA = """
@@ -32,6 +33,7 @@ CREATE TABLE IF NOT EXISTS notifications (
     sent_at  TEXT NOT NULL,
     silent   INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS epss (cve TEXT PRIMARY KEY, score REAL, fetched_at REAL);
 """
 
 
@@ -54,9 +56,45 @@ def count_items(conn: sqlite3.Connection) -> int:
     return conn.execute("SELECT COUNT(*) FROM items").fetchone()[0]
 
 
-def save_items(conn: sqlite3.Connection, items: list[dict]) -> list[dict]:
-    """Insere as notícias e devolve só as que eram novas."""
+def is_first_run(conn: sqlite3.Connection) -> bool:
+    """Banco nunca usado? Só olhar se está vazio não serve: a limpeza pode esvaziá-lo."""
+    used = conn.execute("PRAGMA user_version").fetchone()[0]
+    return not used and count_items(conn) == 0
+
+
+def mark_used(conn: sqlite3.Connection):
+    if count_items(conn):
+        conn.execute("PRAGMA user_version = 1")
+
+
+def purge(conn: sqlite3.Connection, hours: int) -> int:
+    """Apaga o que passou de `hours` horas e devolve o espaço ao disco.
+
+    Uma notícia já notificada só sai depois que a NOTIFICAÇÃO também envelhece: assim o
+    --history e a contagem de pop-ups do dia continuam certos.
+    Notícia sem data fica: o site a mandaria de novo e ela pareceria nova.
+    """
+    limit = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+    with conn:
+        n = conn.execute(
+            "DELETE FROM items WHERE published_at < ? AND (notified_at IS NULL OR notified_at < ?)",
+            (limit, limit)).rowcount
+        conn.execute("DELETE FROM notifications WHERE sent_at < ?", (limit,))
+        conn.execute("DELETE FROM epss WHERE fetched_at < ?", (time.time() - hours * 3600,))
+    if n:
+        conn.execute("VACUUM")  # sem isto o arquivo não diminui
+    return n
+
+
+def save_items(conn: sqlite3.Connection, items: list[dict], max_age_hours: int) -> list[dict]:
+    """Insere as notícias e devolve só as que eram novas.
+
+    Ignora as velhas: os sites deixam notícias antigas no RSS, e as que a limpeza
+    apagou voltariam como se fossem novas.
+    """
     now = datetime.now(timezone.utc).isoformat()
+    limit = (datetime.now(timezone.utc) - timedelta(hours=max_age_hours)).isoformat()
+    items = [it for it in items if not it["published_at"] or it["published_at"] >= limit]
     new = []
     with conn:  # transação: ou grava tudo, ou nada
         for it in items:

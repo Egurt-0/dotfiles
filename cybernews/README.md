@@ -48,3 +48,5 @@ systemctl --user daemon-reload && systemctl --user enable --now cybernews.timer
 ```
 
 A primeira execução só preenche o banco, sem pop-ups.
+
+Notícias com mais de 48h são apagadas sozinhas (`WINDOW_HOURS` em `cybernews/score.py`).

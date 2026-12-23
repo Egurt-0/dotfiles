@@ -78,19 +78,23 @@ def main():
         notify.preview(settings["levels"])
         return
 
-    # Banco vazio = primeira execução: tudo pareceria "novo" e viriam dezenas de pop-ups.
-    first_run = db.count_items(conn) == 0
+    # Na primeira execução tudo pareceria "novo" e viriam dezenas de pop-ups.
+    first_run = db.is_first_run(conn)
 
     feeds = fetch.load_feeds(FEEDS_FILE)
     items, errors = fetch.fetch_all(feeds)
-    new = db.save_items(conn, items)
+    new = db.save_items(conn, items, score.WINDOW_HOURS)
+    db.mark_used(conn)
     errors += score.score_recent(conn, rules, KEV_CACHE)
     log = notify.run(conn, settings["levels"], settings["max_per_day"],
                      settings["max_per_run"], silent=args.silent or first_run)
+    purged = db.purge(conn, score.WINDOW_HOURS)
 
     print(f"{len(items)} notícias baixadas de {len(feeds)} fontes, {len(new)} novas.")
     if first_run:
         print("  primeira execução: nada foi notificado, só preenchi o banco.")
+    if purged:
+        print(f"  limpeza: {purged} notícias com mais de {score.WINDOW_HOURS}h apagadas.")
     for line in log:
         print(f"  {line}")
     for err in errors:

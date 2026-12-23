@@ -6,7 +6,7 @@ Regras:
   - Uma história notificada nunca é notificada de novo, mesmo que ganhe mais fontes.
   - No máximo `max_per_day` pop-ups por dia e `max_per_run` por varredura (nível crítico
     ignora os dois); o resto fica para depois (se ainda
-    estiver na janela de 72h) ou só no banco.
+    estiver na janela de 48h) ou é apagado.
   - Se o pop-up falhar (ex: rodou sem sessão gráfica), a história NÃO é marcada,
     e tenta de novo na próxima execução.
 """
