@@ -1,0 +1,64 @@
+# Regras de pontuação por palavra-chave. Olham só o TÍTULO (é mais preciso que o resumo).
+# Cada padrão casa no início de palavra: "exploit" pega "exploited", "exploiting"...
+# Uma regra soma pontos uma vez só, mesmo que vários padrões dela apareçam.
+# Ajuste à vontade: é aqui que você calibra o filtro sem mexer no código.
+
+# Máximo de pop-ups por dia. O que passar disso fica no banco (veja com --top).
+# Quando há mais candidatos que vagas, os de maior pontuação vão primeiro.
+max_per_day = 3
+
+# Níveis de alerta pela pontuação. Abaixo de "medio" não vira notificação.
+#   crítico = faixa vermelha, fica na tela até você fechar, som de alarme
+#   alto    = faixa laranja, som discreto
+#   médio   = faixa amarela, sem som
+[levels]
+critico = 90
+alto = 70
+medio = 50
+
+[[rule]]
+name = "exploração ativa"
+points = 25
+patterns = ["actively exploit", "active exploitation", "under active", "in the wild",
+            "exploited", "exploiting", "hackers exploit", "zero-day", "zero day", "0-day", "public exploit"]
+
+[[rule]]
+name = "crítico/RCE"
+points = 15
+patterns = ["critical", "rce", "remote code execution", "cvss 10", "10.0", "9.8",
+            "without authentication", "unauthenticated", "without a password", "no patch",
+            "unpatched", "takeover", "take over"]
+
+[[rule]]
+name = "incidente grande"
+points = 20
+patterns = ["breach", "ransomware", "ddos", "leak", "million", "supply chain", "cyberattack",
+            "stole", "steals", "shuts down", "botnet", "spyware"]
+
+[[rule]]
+name = "alvo de alto perfil"
+points = 30
+patterns = ["nsa", "cia", "fbi", "pentagon", "air force", "army", "navy", "military",
+            "white house", "nato", "department of defense", "dod", "nuclear", "power grid",
+            "critical infrastructure", "election", "central bank"]
+
+[[rule]]
+name = "superfície massiva"
+points = 20
+patterns = ["wormable", "smb", "rdp", "all versions", "billion", "every version",
+            "mass exploitation", "zero-click", "zero click"]
+
+[[rule]]
+name = "software relevante"
+points = 10
+patterns = ["linux", "kernel", "openssh", "ssh", "chrome", "firefox", "android", "iphone",
+            "ios", "exchange", "github", "pypi", "npm", "docker", "kubernetes", "wordpress",
+            "php", "python", "vpn", "windows", "fortinet", "ivanti", "cisco", "palo alto", "citrix",
+            "vmware", "veeam", "cobalt strike", "claude", "cursor", "mcp", "kali", "arch linux"]
+
+[[rule]]
+name = "ruído"
+points = -40
+patterns = ["webinar", "how to", "what to", "here's", "the state of", "stormcast", "recap",
+            "threatsday", "kb5", "cumulative update", "released", "beta", "sponsored",
+            "questions", "lessons", "msp"]

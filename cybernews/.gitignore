@@ -1,0 +1,4 @@
+.venv/
+news.db
+__pycache__/
+kev_cache.json

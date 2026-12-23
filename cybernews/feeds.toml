@@ -1,0 +1,27 @@
+# Fontes de notícias. Para adicionar uma, copie um bloco [[feed]].
+# "name" é como a fonte aparece no banco; "url" é o endereço do RSS.
+
+[[feed]]
+name = "BleepingComputer"
+url = "https://www.bleepingcomputer.com/feed/"
+
+[[feed]]
+name = "The Hacker News"
+url = "https://feeds.feedburner.com/TheHackersNews"
+
+[[feed]]
+name = "Krebs on Security"
+url = "https://krebsonsecurity.com/feed/"
+
+[[feed]]
+name = "SANS ISC"
+url = "https://isc.sans.edu/rssfeed_full.xml"
+
+[[feed]]
+name = "The Record"
+url = "https://therecord.media/feed/"
+
+# Desativado: o Reddit bloqueia leitura de RSS sem login (404/429).
+# [[feed]]
+# name = "r/netsec"
+# url = "https://www.reddit.com/r/netsec/.rss"

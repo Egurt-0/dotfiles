@@ -1,0 +1,14 @@
+# QUANDO rodar.
+[Unit]
+Description=cybernews: roda 2 min após o login e depois de hora em hora
+
+[Timer]
+# 2 min depois que você loga (dá tempo do Wi-Fi e do Plasma subirem).
+OnStartupSec=2min
+# Depois, toda hora cheia. Se o note estava suspenso na hora, roda ao acordar.
+OnCalendar=hourly
+# Sorteia até 5 min de atraso: não bate nos sites exatamente às xx:00 junto com todo mundo.
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

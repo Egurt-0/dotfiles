@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- octógono = "pare" -->
+  <polygon points="20,2 44,2 62,20 62,44 44,62 20,62 2,44 2,20" fill="#DC2626" stroke="#7F1D1D" stroke-width="2"/>
+  <rect x="28" y="12" width="8" height="26" rx="3" fill="#fff"/>
+  <circle cx="32" cy="49" r="5" fill="#fff"/>
+</svg>

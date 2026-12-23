@@ -1,0 +1,15 @@
+# O QUE rodar. "oneshot" = executa, termina, e o systemd anota se deu certo.
+[Unit]
+Description=cybernews: coleta, pontua e notifica notícias de segurança
+# Só faz sentido com a sessão gráfica no ar (os pop-ups dependem dela).
+After=graphical-session.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/projetos/cybernews
+ExecStart=%h/projetos/cybernews/.venv/bin/python main.py
+# Baixa prioridade: nunca disputa CPU/disco com o que você está fazendo.
+Nice=10
+IOSchedulingClass=idle
+# Se travar (ex: rede pendurada), mata depois de 2 minutos.
+TimeoutStartSec=2min

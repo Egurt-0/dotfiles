@@ -1,0 +1,44 @@
+# Botões de IA no pop-up. Clicar abre a IA já com a pergunta sobre a notícia.
+# Nada aqui é chamado automaticamente: só quando VOCÊ clica no botão.
+
+# Quais provedores viram botão (ordem = ordem na tela). Recomendado: até 2,
+# porque o "Abrir notícia" também é um botão.
+buttons = ["claude", "chatgpt"]
+
+# Contexto sobre você, colado no fim da pergunta. Deixe "" para não enviar nada.
+contexto = "Uso Arch Linux no dia a dia e Kali Linux para estudar segurança."
+
+# A pergunta. Variáveis: {title} {source} {url} {reasons} {contexto}
+prompt = """Explique esta notícia de segurança em português, de forma direta:
+
+Título: {title}
+Fonte: {source} ({url})
+Por que meu filtro marcou como importante: {reasons}
+
+{contexto}
+
+Quero saber:
+1. O que aconteceu, em termos simples
+2. Quem é afetado e qual a gravidade real (sem sensacionalismo)
+3. Isso me afeta? O que eu deveria fazer?
+4. O conceito técnico por trás, para eu aprender"""
+
+# --- Provedores ---
+# "url": abre no navegador; {q} vira a pergunta (codificada para URL).
+# "command": roda um programa; {prompt} vira a pergunta. Sem shell, argumento por argumento.
+
+[providers.claude]
+label = "Claude"
+url = "https://claude.ai/new?q={q}"
+
+[providers.chatgpt]
+label = "ChatGPT"
+url = "https://chatgpt.com/?q={q}"
+
+[providers.perplexity]
+label = "Perplexity"
+url = "https://www.perplexity.ai/search?q={q}"
+
+[providers.claude-code]
+label = "Claude Code"
+command = ["konsole", "-e", "claude", "{prompt}"]
