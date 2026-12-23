@@ -1,0 +1,13 @@
+# Dependências dos scripts deste repo. O "pkgs save" NÃO mexe neste arquivo.
+# killswitch
+nftables
+# avisos do cybernews e do wifi-vpn-policy
+libnotify
+# modo-mac / modo-arch (qdbus6, flatpaks)
+qt6-tools
+flatpak
+# gnome-theme-switcher
+python-gobject
+gtk4
+# compilar o yay
+git

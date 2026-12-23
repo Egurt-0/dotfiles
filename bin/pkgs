@@ -25,14 +25,43 @@ save)
     ;;
 install)
     [ -f "$LIST" ] || { echo "Não existe $LIST. Rode 'pkgs save' numa máquina já configurada."; exit 1; }
-    mapfile -t pkgs < <(grep -v '^\s*#' "$LIST" | grep .)
+    # lê listas, sem comentários, linhas vazias ou repetidas (arquivo ausente = vazio)
+    ler() { cat "$@" 2>/dev/null | grep -v '^\s*#' | grep . | sort -u || true; }
+    # Um nome que saiu do repositório faria a instalação INTEIRA falhar.
+    # Então separa: pkgs = o que existe hoje; o resto só gera aviso.
+    filtrar() {   # filtrar "<lista>" "<disponíveis>"
+        mapfile -t pkgs < <(comm -12 <(echo "$1") <(echo "$2"))
+        local fora; fora=$(comm -23 <(echo "$1") <(echo "$2") | grep . | tr '\n' ' ' || true)
+        [ -z "$fora" ] || echo "AVISO: não existem mais no repositório, pulados: $fora"
+        [ "${#pkgs[@]}" -gt 0 ] || { echo "Nenhum pacote disponível. Tem internet?"; exit 1; }
+    }
+    export LC_ALL=C   # sort e comm precisam da mesma ordem
     case "$ID" in
-        arch) sudo pacman -S --needed "${pkgs[@]}"
-              if [ -s "$DIR/arch-aur.txt" ] && command -v yay >/dev/null; then
-                  mapfile -t aur < "$DIR/arch-aur.txt"
+        arch) # multilib (32 bits) vem desligado no Arch novo e o Steam precisa dele
+              if ! grep -q '^\[multilib\]' /etc/pacman.conf; then
+                  if grep -q '^#\[multilib\]$' /etc/pacman.conf; then
+                      sudo sed -i '/^#\[multilib\]$/,/^#Include/ s/^#//' /etc/pacman.conf
+                  else
+                      printf '\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n' | sudo tee -a /etc/pacman.conf >/dev/null
+                  fi
+              fi
+              sudo pacman -Syu
+              filtrar "$(ler "$LIST" "$DIR/arch-extra.txt")" "$(pacman -Slq | sort -u)"
+              sudo pacman -S --needed "${pkgs[@]}"
+              mapfile -t aur < <(ler "$DIR/arch-aur.txt" "$DIR/arch-aur-extra.txt")
+              if [ "${#aur[@]}" -gt 0 ]; then
+                  if ! command -v yay >/dev/null; then
+                      echo "Instalando o yay (AUR)..."
+                      tmp=$(mktemp -d)
+                      git clone --depth 1 https://aur.archlinux.org/yay.git "$tmp/yay"
+                      (cd "$tmp/yay" && makepkg -si)
+                      rm -rf "$tmp"
+                  fi
                   yay -S --needed "${aur[@]}"
               fi ;;
-        kali) sudo apt-get update && sudo apt-get install -y "${pkgs[@]}" ;;
+        kali) sudo apt-get update
+              filtrar "$(ler "$LIST")" "$(apt-cache pkgnames | sort -u)"
+              sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "${pkgs[@]}" ;;
         *)    echo "Distro '$ID' não suportada"; exit 1 ;;
     esac
     ;;

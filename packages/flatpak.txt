@@ -1,0 +1,4 @@
+com.github.IsmaelMartinez.teams_for_linux
+com.spotify.Client
+net.portswigger.BurpSuite-Community
+org.wireshark.Wireshark

@@ -1,0 +1,3 @@
+whitesur-cursor-theme-git
+whitesur-icon-theme
+whitesur-kde-theme
