@@ -1,0 +1,8 @@
+[Context]
+filesystems=xdg-config/gtk-3.0:ro;~/.local/share/icons:ro;xdg-config/gtk-4.0:ro;~/.themes:ro;
+
+[Environment]
+GTK_THEME=WhiteSur-Dark
+ICON_THEME=WhiteSur-dark
+XCURSOR_PATH=@HOME@/.local/share/icons:/run/host/user-share/icons:/run/host/share/icons
+XCURSOR_THEME=WhiteSur-cursors

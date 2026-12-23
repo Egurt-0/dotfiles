@@ -9,8 +9,9 @@ set -u
 DIR=~/.config/modo-visual
 ORIG=~/.config/backup-estaca-zero/config
 mkdir -p "$DIR/mac" "$DIR/arch"
-[ -f "$DIR/atual" ] || echo mac > "$DIR/atual"
-ATUAL=$(cat "$DIR/atual")
+# Sem o arquivo "atual" = primeira vez nesta máquina: não há modo anterior para
+# guardar (e os layouts que vieram do repo não podem ser sobrescritos).
+ATUAL=$(cat "$DIR/atual" 2>/dev/null || echo nenhum)
 
 FORCE=0
 ARGS=()
@@ -32,11 +33,27 @@ PAINEIS="plasma-org.kde.plasma.desktop-appletsrc plasmashellrc"
 kw() { kwriteconfig6 --file "$1" --group "$2" --key "$3" "$4"; }
 kdel() { kwriteconfig6 --file "$1" --group "$2" --key "$3" --delete; }
 
+# Os modelos do repo usam @HOME@ e @ACTIVITY@ no lugar dos valores de cada máquina.
+render() {
+  local act
+  grep -q '@HOME@\|@ACTIVITY@' "$1" 2>/dev/null || return 0
+  act=$(qdbus6 org.kde.ActivityManager /ActivityManager/Activities CurrentActivity 2>/dev/null) || act=
+  sed -i "s#@HOME@#$HOME#g; s#@ACTIVITY@#$act#g" "$1"
+}
+
+# Arquivos do GTK que podem não existir numa máquina nova
+mkdir -p ~/.config/gtk-3.0 ~/.config/gtk-4.0
+for f in ~/.config/gtk-3.0/settings.ini ~/.config/gtk-4.0/settings.ini; do
+  [ -f "$f" ] || printf '[Settings]\ngtk-theme-name=\ngtk-icon-theme-name=\ngtk-cursor-theme-name=\n' > "$f"
+done
+
 if [ "$ALVO" = "$ATUAL" ]; then echo "Reaplicando o modo $ALVO (--force) ..."; else echo "Trocando: $ATUAL -> $ALVO ..."; fi
 
 # 1. Para o plasmashell (grava a config) e guarda os painéis/papel de parede do modo atual
 systemctl --user stop plasma-plasmashell
-for f in $PAINEIS; do cp -a ~/.config/$f "$DIR/$ATUAL/$f"; done
+if [ "$ATUAL" != nenhum ]; then
+  for f in $PAINEIS; do cp -a ~/.config/$f "$DIR/$ATUAL/$f"; done
+fi
 # protege a tela de bloqueio (papel de parede do Kali etc.)
 cp -a ~/.config/kscreenlockerrc "$DIR/kscreenlockerrc.tmp" 2>/dev/null
 
@@ -56,7 +73,11 @@ if [ "$ALVO" = mac ]; then
   # GTK4/libadwaita
   ( cd ~/.config/gtk-4.0 && ln -sf ~/.config/gtk-4.0/gtk-Dark.css gtk.css && ln -sf ~/.config/gtk-4.0/gtk-Dark.css gtk-dark.css )
   # Flatpak
-  [ -f "$DIR/flatpak-global" ] && cp "$DIR/flatpak-global" ~/.local/share/flatpak/overrides/global
+  if [ -f "$DIR/flatpak-global" ]; then
+    render "$DIR/flatpak-global"
+    mkdir -p ~/.local/share/flatpak/overrides
+    cp "$DIR/flatpak-global" ~/.local/share/flatpak/overrides/global
+  fi
 else
   lookandfeeltool -a org.kde.breezedark.desktop >/dev/null 2>&1
   plasma-apply-colorscheme BreezeDark >/dev/null 2>&1
@@ -71,7 +92,8 @@ else
   GTK=Breeze; ICONS=breeze-dark; CURSOR=breeze_cursors
   # GTK4/libadwaita: volta o gtk.css original
   rm -f ~/.config/gtk-4.0/gtk.css ~/.config/gtk-4.0/gtk-dark.css
-  cp -a "$ORIG/gtk-4.0/gtk.css" ~/.config/gtk-4.0/gtk.css
+  if [ -f "$ORIG/gtk-4.0/gtk.css" ]; then cp -a "$ORIG/gtk-4.0/gtk.css" ~/.config/gtk-4.0/gtk.css
+  else echo "@import 'colors.css';" > ~/.config/gtk-4.0/gtk.css; fi
   # Flatpak: guarda e remove o override
   if [ -f ~/.local/share/flatpak/overrides/global ]; then
     cp ~/.local/share/flatpak/overrides/global "$DIR/flatpak-global"
@@ -91,8 +113,8 @@ gsettings set org.gnome.desktop.interface cursor-theme "$CURSOR" 2>/dev/null
 
 # 4. Carrega os painéis/papel de parede do modo alvo (sobrescreve o que o tema tenha mexido)
 for f in $PAINEIS; do
-  if [ -f "$DIR/$ALVO/$f" ]; then cp -a "$DIR/$ALVO/$f" ~/.config/$f
-  elif [ "$ALVO" = arch ]; then cp -a "$ORIG/$f" ~/.config/$f; fi
+  if [ -f "$DIR/$ALVO/$f" ]; then render "$DIR/$ALVO/$f"; cp -a "$DIR/$ALVO/$f" ~/.config/$f
+  elif [ "$ALVO" = arch ] && [ -f "$ORIG/$f" ]; then cp -a "$ORIG/$f" ~/.config/$f; fi
 done
 
 [ -f "$DIR/kscreenlockerrc.tmp" ] && mv "$DIR/kscreenlockerrc.tmp" ~/.config/kscreenlockerrc
