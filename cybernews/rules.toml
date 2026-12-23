@@ -5,7 +5,11 @@
 
 # Máximo de pop-ups por dia. O que passar disso fica no banco (veja com --top).
 # Quando há mais candidatos que vagas, os de maior pontuação vão primeiro.
-max_per_day = 3
+# Notícia crítica ignora os dois limites: sempre aparece na hora.
+max_per_day = 10
+
+# Máximo por varredura (de hora em hora), para não despejar os 10 de uma vez.
+max_per_run = 3
 
 # Níveis de alerta pela pontuação. Abaixo de "medio" não vira notificação.
 #   crítico = faixa vermelha, fica na tela até você fechar, som de alarme
@@ -14,7 +18,7 @@ max_per_day = 3
 [levels]
 critico = 90
 alto = 70
-medio = 50
+medio = 20
 
 [[rule]]
 name = "exploração ativa"

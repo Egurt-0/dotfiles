@@ -86,7 +86,7 @@ def main():
     new = db.save_items(conn, items)
     errors += score.score_recent(conn, rules, KEV_CACHE)
     log = notify.run(conn, settings["levels"], settings["max_per_day"],
-                     silent=args.silent or first_run)
+                     settings["max_per_run"], silent=args.silent or first_run)
 
     print(f"{len(items)} notícias baixadas de {len(feeds)} fontes, {len(new)} novas.")
     if first_run:

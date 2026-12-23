@@ -4,7 +4,8 @@ Regras:
   - 1 notificação por HISTÓRIA (não por notícia): se 3 sites cobrem o mesmo ataque,
     você recebe 1 pop-up, com a notícia de maior score.
   - Uma história notificada nunca é notificada de novo, mesmo que ganhe mais fontes.
-  - No máximo `max_per_day` pop-ups por dia; o resto fica para o dia seguinte (se ainda
+  - No máximo `max_per_day` pop-ups por dia e `max_per_run` por varredura (nível crítico
+    ignora os dois); o resto fica para depois (se ainda
     estiver na janela de 72h) ou só no banco.
   - Se o pop-up falhar (ex: rodou sem sessão gráfica), a história NÃO é marcada,
     e tenta de novo na próxima execução.
@@ -166,7 +167,8 @@ def preview(levels: dict):
         show_popup(fake, level)
 
 
-def run(conn: sqlite3.Connection, levels: dict, max_per_day: int, silent: bool) -> list[str]:
+def run(conn: sqlite3.Connection, levels: dict, max_per_day: int, max_per_run: int,
+        silent: bool) -> list[str]:
     """Notifica o que estiver pendente. Devolve linhas de log para o terminal."""
     log = []
     stories = pending_stories(conn, levels["medio"])
@@ -177,16 +179,19 @@ def run(conn: sqlite3.Connection, levels: dict, max_per_day: int, silent: bool) 
             log.append(f"modo silencioso: {len(stories)} histórias marcadas como vistas sem pop-up")
         return log
 
-    budget = max_per_day - sent_today(conn)
+    budget = min(max_per_day - sent_today(conn), max_per_run)
+    waiting = 0
     for it in stories:
-        if budget <= 0:
-            log.append(f"orçamento diário esgotado, ficou para depois: {it['title']}")
-            continue
         level = level_for(it["score"], levels)
+        if budget <= 0 and level != "critico":
+            waiting += 1
+            continue
         if show_popup(it, level):
             mark(conn, it, silent=False)
             budget -= 1
             log.append(f"{LEVELS[level]['emoji']} notificado ({LEVELS[level]['label']}): {it['title']}")
         else:
             log.append(f"! pop-up falhou (sem sessão gráfica?), tento de novo depois: {it['title']}")
+    if waiting:
+        log.append(f"limite atingido, {waiting} histórias na fila")
     return log

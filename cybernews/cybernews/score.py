@@ -134,7 +134,8 @@ def load_rules(path: Path) -> tuple[dict, list[dict]]:
         rx = re.compile("|".join(r"\b" + re.escape(p) for p in r["patterns"]), re.IGNORECASE)
         rules.append({"name": r["name"], "points": r["points"], "rx": rx})
     levels = cfg["levels"]
-    settings = {"threshold": levels["medio"], "levels": levels, "max_per_day": cfg.get("max_per_day", 3)}
+    settings = {"threshold": levels["medio"], "levels": levels, "max_per_day": cfg.get("max_per_day", 3),
+                "max_per_run": cfg.get("max_per_run", 3)}
     return settings, rules
 
 

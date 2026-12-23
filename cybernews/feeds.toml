@@ -21,6 +21,22 @@ url = "https://isc.sans.edu/rssfeed_full.xml"
 name = "The Record"
 url = "https://therecord.media/feed/"
 
+[[feed]]
+name = "SecurityWeek"
+url = "https://www.securityweek.com/feed/"
+
+[[feed]]
+name = "CyberScoop"
+url = "https://cyberscoop.com/feed/"
+
+[[feed]]
+name = "Security Affairs"
+url = "https://securityaffairs.com/feed"
+
+[[feed]]
+name = "The Register"
+url = "https://www.theregister.com/security/headlines.atom"
+
 # Desativado: o Reddit bloqueia leitura de RSS sem login (404/429).
 # [[feed]]
 # name = "r/netsec"
