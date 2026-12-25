@@ -27,12 +27,15 @@ genact
 github-cli
 grub
 gst-plugin-pipewire
+hashcat
+hcxtools
 htop
 hydra
 intel-media-driver
 intel-ucode
 iw
 iwd
+john
 konsole
 kvantum
 less
