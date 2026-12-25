@@ -3,7 +3,7 @@
 
 # Quais provedores viram botão (ordem = ordem na tela). Recomendado: até 2,
 # porque o "Abrir notícia" também é um botão.
-buttons = ["claude", "chatgpt"]
+buttons = ["chatgpt"]
 
 # Contexto sobre você, colado no fim da pergunta. Deixe "" para não enviar nada.
 contexto = "Uso Arch Linux no dia a dia e Kali Linux para estudar segurança."
